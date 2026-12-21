@@ -33,20 +33,54 @@ export function formatNumber(value, digits) {
   return value.toLocaleString("fr-FR", { maximumFractionDigits: digits });
 }
 
-// Precise enough to weigh: 33 g, 1,7 carotte, 0,25 cube.
-const formatQuantity = (value) => formatNumber(value, value >= 10 ? 0 : value >= 1 ? 1 : 2);
+const isLarge = (unit) => /^(kg|l)$/i.test(unit);
 
-// Scales the first quantity of an ingredient line, or both ends of a range.
-export function scaleQuantity(text, factor) {
-  if (factor === 1) return text;
+// Precise enough to weigh: 33 g, 1,7 carotte, 0,25 cube, 1,67 kg.
+const formatQuantity = (value, unit) => formatNumber(value, isLarge(unit) ? 2 : value >= 10 ? 0 : value >= 1 ? 1 : 2);
+
+// The first number of an ingredient line that is a quantity, or both ends of a range.
+function findQuantity(text) {
   for (const match of text.matchAll(QUANTITY)) {
     const before = text.slice(0, match.index);
     const after = text.slice(match.index + match[0].length);
     const inParentheses = before.lastIndexOf("(") > before.lastIndexOf(")");
     if (inParentheses || /^\s*[%°]/.test(after)) continue;
     const [, low, separator, high] = match;
-    const scaled = (number) => formatQuantity(parseNumber(number) * factor);
-    return before + scaled(low) + (high ? separator + scaled(high) : "") + after;
+    const numbers = (high ? [low, high] : [low]).map(parseNumber);
+    const unit = after.match(/^\s*(kg|g|mg|cl|ml|dl|l)(?![\p{L}\d])/iu)?.[1] ?? "";
+    return { before, after, numbers, separator, unit };
   }
-  return text;
+  return null;
+}
+
+export function scaleQuantity(text, factor) {
+  const found = factor === 1 ? null : findQuantity(text);
+  if (!found) return text;
+  const scaled = found.numbers.map((number) => formatQuantity(number * factor, found.unit));
+  return found.before + scaled.join(found.separator) + found.after;
+}
+
+const roundTo = (value, step) => Math.max(step, Math.round(value / step) * step);
+
+function roundForKitchen(value, unit) {
+  if (isLarge(unit)) return roundTo(value, 0.05);
+  // To the nearest 5 would distort small weights: 2,5 g of salt is not 5 g.
+  if (unit) return roundTo(value, value >= 10 ? 5 : 1);
+  return roundTo(value, 0.5);
+}
+
+function formatRounded(value, unit) {
+  if (unit || Number.isInteger(value)) return formatNumber(value, 2);
+  return value < 1 ? "½" : `${formatNumber(Math.floor(value), 0)} ½`;
+}
+
+// "≈ 1 ½" or "≈ 35 g", or null when the scaled quantity is already round.
+export function roundedQuantity(text, factor) {
+  const found = factor === 1 ? null : findQuantity(text);
+  if (!found) return null;
+  const { unit } = found;
+  const exact = found.numbers.map((number) => number * factor);
+  const rounded = exact.map((value) => roundForKitchen(value, unit));
+  if (rounded.every((value, i) => formatQuantity(value, unit) === formatQuantity(exact[i], unit))) return null;
+  return `≈ ${rounded.map((value) => formatRounded(value, unit)).join(found.separator)}${unit && ` ${unit}`}`;
 }
