@@ -55,13 +55,57 @@ function findQuantity(text) {
   return null;
 }
 
+// French agreement of the words right after a counted quantity: "1 grosse courgette" becomes
+// "2 grosses courgettes", up to the first word that is not part of the name ("de", "à", a comma...).
+const STOP = new Set(["de", "d", "du", "des", "à", "au", "aux", "en", "et", "ou", "pour", "sans", "avec", "l", "la", "le", "les"]);
+const PLURALS = { chou: "choux", bijou: "bijoux", bleu: "bleus", pneu: "pneus" };
+const SINGULARS = Object.fromEntries(Object.entries(PLURALS).map(([one, many]) => [many, one]));
+// Words ending in s, x or z in the singular too.
+const INVARIABLE = new Set(["ananas", "anis", "bas", "brebis", "cassis", "épais", "frais", "gras", "gros", "jus",
+  "maïs", "mauvais", "noix", "pois", "radis", "riz", "fois", "épinards"]);
+
+function plural(word) {
+  const lower = word.toLowerCase();
+  if (PLURALS[lower]) return PLURALS[lower];
+  if (/[sxz]$/.test(lower)) return word;
+  if (/(au|eu)$/.test(lower)) return `${word}x`;
+  if (/al$/.test(lower)) return `${word.slice(0, -2)}aux`;
+  return `${word}s`;
+}
+
+function singular(word) {
+  const lower = word.toLowerCase();
+  if (SINGULARS[lower]) return SINGULARS[lower];
+  if (INVARIABLE.has(lower)) return word;
+  if (/(eau|eu)x$/.test(lower)) return word.slice(0, -1);
+  if (/aux$/.test(lower)) return `${word.slice(0, -3)}al`;
+  if (/s$/.test(lower)) return word.slice(0, -1);
+  return word;
+}
+
+function agree(text, many) {
+  const parts = text.split(/(\s+)/);
+  for (let i = 0; i < parts.length; i++) {
+    if (/^\s*$/.test(parts[i])) continue;
+    const match = parts[i].match(/^([\p{L}-]+)(.*)$/u);
+    if (!match || STOP.has(match[1].toLowerCase()) || /^['’]/.test(match[2])) break;
+    parts[i] = (many ? plural : singular)(match[1]) + match[2];
+    if (match[2]) break;
+  }
+  return parts.join("");
+}
+
+const displayed = (value, unit) => Number(formatQuantity(value, unit).replace(/[\s\u00a0\u202f]/g, "").replace(",", "."));
+
 // Splits a scaled line after its quantity and unit, where the rounding is shown:
 // "33 g" + " de beurre".
 export function scaleLine(text, factor) {
   const found = factor === 1 ? null : findQuantity(text);
   if (!found) return { quantity: text, rest: "" };
   const scaled = found.numbers.map((number) => formatQuantity(number * factor, found.unit));
-  return { quantity: found.before + scaled.join(found.separator) + found.unitText, rest: found.rest };
+  const largest = Math.max(...found.numbers.map((number) => displayed(number * factor, found.unit)));
+  const rest = found.unit ? found.rest : agree(found.rest, largest > 1);
+  return { quantity: found.before + scaled.join(found.separator) + found.unitText, rest };
 }
 
 export function scaleQuantity(text, factor) {
