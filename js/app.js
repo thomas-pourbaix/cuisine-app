@@ -2,7 +2,7 @@ import { marked } from "../vendor/marked.js";
 import DOMPurify from "../vendor/purify.js";
 import { addNote, listRecipes, readRecipe } from "./github.js";
 import { localDate, recipeTitle, splitFrontMatter } from "./recipe.js";
-import { formatNumber, recipeServings, roundedQuantity, scaleQuantity } from "./scale.js";
+import { formatNumber, recipeServings, roundedQuantity, scaleLine, scaleQuantity } from "./scale.js";
 
 const $ = (id) => document.getElementById(id);
 const TOKEN = "cuisine:token";
@@ -69,9 +69,11 @@ function makeScalable(path, servings) {
       while (nodes.nextNode()) {
         const node = nodes.currentNode;
         if (scaleQuantity(node.data, 2) === node.data) continue;
+        // The rounding sits right after the quantity: "33 g (≈ 35 g) de beurre".
         const hint = document.createTextNode("");
-        span.append(hint);
-        items.push({ node, hint, text: node.data });
+        const rest = document.createTextNode("");
+        node.after(hint, rest);
+        items.push({ node, hint, rest, text: node.data });
         break;
       }
     }
@@ -104,11 +106,13 @@ function makeScalable(path, servings) {
     const multiplier = `× ${formatNumber(factor, 2)}`;
     output.textContent = servings ? `${value} personne${value > 1 ? "s" : ""} (${multiplier})` : multiplier;
     less.disabled = value <= step;
-    for (const { node, hint, text } of items) {
-      node.data = scaleQuantity(text, factor);
+    for (const { node, hint, rest, text } of items) {
+      const line = scaleLine(text, factor);
+      node.data = line.quantity;
+      rest.data = line.rest;
       const rounded = roundedQuantity(text, factor);
-      // Non-breaking spaces: "3 ½" must not be split across two lines.
-      hint.data = rounded ? ` (${rounded.replaceAll(" ", "\u00a0")})` : "";
+      // Non-breaking spaces: the rounding stays on the line of its quantity, "3 ½" in one piece.
+      hint.data = rounded ? `\u00a0(${rounded.replaceAll(" ", "\u00a0")})` : "";
     }
   }
   update();

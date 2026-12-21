@@ -8,7 +8,7 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
 - Ingredient quantities can be scaled. With `personnes: 6` in the recipe header the control counts people,
   otherwise it is a plain multiplier. Only the first quantity of each ingredient line is scaled, never text in
   parentheses, percentages or quantities quoted in the steps. The recipe file is not changed.
-- A scaled quantity is followed by a kitchen-friendly rounding: to the nearest half for what is counted, to the
+- A scaled quantity, unit included, is directly followed by a kitchen-friendly rounding: to the nearest half for what is counted, to the
   nearest 5 for g, cl and ml (nearest 1 below 10), to the nearest 0.05 for kg and l.
 - Ticks, chosen quantities and unsaved drafts stay on the device.
 

@@ -47,17 +47,26 @@ function findQuantity(text) {
     if (inParentheses || /^\s*[%°]/.test(after)) continue;
     const [, low, separator, high] = match;
     const numbers = (high ? [low, high] : [low]).map(parseNumber);
-    const unit = after.match(/^\s*(kg|g|mg|cl|ml|dl|l)(?![\p{L}\d])/iu)?.[1] ?? "";
-    return { before, after, numbers, separator, unit };
+    const unitMatch = after.match(/^\s*(kg|g|mg|cl|ml|dl|l)(?![\p{L}\d])/iu);
+    const unitText = unitMatch?.[0] ?? "";
+    const unit = unitMatch?.[1] ?? "";
+    return { before, unitText, rest: after.slice(unitText.length), numbers, separator, unit };
   }
   return null;
 }
 
-export function scaleQuantity(text, factor) {
+// Splits a scaled line after its quantity and unit, where the rounding is shown:
+// "33 g" + " de beurre".
+export function scaleLine(text, factor) {
   const found = factor === 1 ? null : findQuantity(text);
-  if (!found) return text;
+  if (!found) return { quantity: text, rest: "" };
   const scaled = found.numbers.map((number) => formatQuantity(number * factor, found.unit));
-  return found.before + scaled.join(found.separator) + found.after;
+  return { quantity: found.before + scaled.join(found.separator) + found.unitText, rest: found.rest };
+}
+
+export function scaleQuantity(text, factor) {
+  const { quantity, rest } = scaleLine(text, factor);
+  return quantity + rest;
 }
 
 const roundTo = (value, step) => Math.max(step, Math.round(value / step) * step);

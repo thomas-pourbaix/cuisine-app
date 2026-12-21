@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recipeServings, roundedQuantity, scaleQuantity } from "../js/scale.js";
+import { recipeServings, roundedQuantity, scaleLine, scaleQuantity } from "../js/scale.js";
 
 const plain = (text) => text.replace(/[\u00a0\u202f]/g, " ");
 
@@ -64,4 +64,12 @@ test("no rounding is shown when it would say nothing new", () => {
   assert.equal(roundedQuantity("1 oignon", 1.5), null);
   assert.equal(roundedQuantity("33 g de beurre", 1), null);
   assert.equal(roundedQuantity("Quelques noisettes", 2), null);
+});
+
+test("the line is split right after the quantity and its unit, where the rounding goes", () => {
+  const people = 10 / 6;
+  assert.deepEqual(scaleLine("20 g de beurre", people), { quantity: "33 g", rest: " de beurre" });
+  assert.deepEqual(scaleLine("1 oignon", people), { quantity: "1,7", rest: " oignon" });
+  assert.deepEqual(scaleLine("Au moins 5 g de sel", 2), { quantity: "Au moins 10 g", rest: " de sel" });
+  assert.deepEqual(scaleLine("1 grosse courgette", 1), { quantity: "1 grosse courgette", rest: "" });
 });
