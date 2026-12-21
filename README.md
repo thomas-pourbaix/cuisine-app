@@ -5,7 +5,10 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
 - This repository is public and holds no recipe, no note and no key.
 - Recipes are Markdown files in a private repository, read and written through the GitHub API.
 - A note is added to the `## Notes` section of the recipe file, as one commit. No server, no copy, no sync.
-- Ticks and unsaved drafts stay on the device.
+- Ingredient quantities can be scaled. With `personnes: 6` in the recipe header the control counts people,
+  otherwise it is a plain multiplier. Only the first quantity of each ingredient line is scaled, never text in
+  parentheses, percentages or quantities quoted in the steps. The recipe file is not changed.
+- Ticks, chosen quantities and unsaved drafts stay on the device.
 
 ## Access key
 

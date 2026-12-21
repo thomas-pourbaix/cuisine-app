@@ -27,6 +27,12 @@ ol { counter-reset: step; }
 ol > .checkable { counter-increment: step; }
 ol > .checkable span::before { content: counter(step) ". "; font-weight: bold; }
 
+.scale { display: flex; align-items: center; gap: 12px; margin-bottom: 1rem; }
+.scale output { flex: 1; text-align: center; font-weight: bold; }
+.scale button { flex: none; width: 52px; height: 52px; margin: 0; padding: 0; font-size: 1.5rem; line-height: 1;
+  color: var(--accent); background: #fff; touch-action: manipulation; }
+.scale button:disabled { color: var(--ink); background: var(--panel); border-style: dashed; cursor: not-allowed; }
+
 .table { overflow-x: auto; }
 table { border-collapse: collapse; font-size: 1rem; }
 th, td { min-width: 9rem; padding: 8px; border: 1px solid var(--line); text-align: left; vertical-align: middle; }

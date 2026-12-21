@@ -2,6 +2,7 @@ import { marked } from "../vendor/marked.js";
 import DOMPurify from "../vendor/purify.js";
 import { addNote, listRecipes, readRecipe } from "./github.js";
 import { localDate, recipeTitle, splitFrontMatter } from "./recipe.js";
+import { formatNumber, recipeServings, scaleQuantity } from "./scale.js";
 
 const $ = (id) => document.getElementById(id);
 const TOKEN = "cuisine:token";
@@ -10,6 +11,7 @@ let currentPath = null;
 
 const token = () => localStorage.getItem(TOKEN);
 const checksKey = (path) => `cuisine:checks:${path}`;
+const scaleKey = (path) => `cuisine:scale:${path}`;
 const draftKey = (path) => `cuisine:draft:${path}`;
 
 function show(section) {
@@ -55,6 +57,62 @@ function makeCheckable(path) {
   }
 }
 
+// One stepper: in people when the recipe says how many it serves, else a plain multiplier.
+// Runs after makeCheckable, so ticks stay tied to the text written in the recipe.
+function makeScalable(path, servings) {
+  const heading = [...$("content").querySelectorAll("h2")].find((h) => h.textContent.trim() === "Ingrédients");
+  if (!heading) return;
+  const items = [];
+  for (let el = heading.nextElementSibling; el && el.tagName !== "H2"; el = el.nextElementSibling) {
+    for (const span of el.querySelectorAll(".checkable span")) {
+      const nodes = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+      while (nodes.nextNode()) {
+        const node = nodes.currentNode;
+        if (scaleQuantity(node.data, 2) === node.data) continue;
+        items.push({ node, text: node.data });
+        break;
+      }
+    }
+  }
+  if (!items.length) return;
+
+  const base = servings ?? 1;
+  const step = servings ? 1 : 0.5;
+  const stored = Number(localStorage.getItem(scaleKey(path)));
+  let value = stored >= step ? stored : base;
+
+  const button = (text, label, change) => {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.textContent = text;
+    element.setAttribute("aria-label", label);
+    element.addEventListener("click", () => {
+      value = Math.max(step, value + change);
+      if (value === base) localStorage.removeItem(scaleKey(path));
+      else localStorage.setItem(scaleKey(path), value);
+      update();
+    });
+    return element;
+  };
+  const less = button("−", "Diminuer les quantités", -step);
+  const more = button("+", "Augmenter les quantités", step);
+  const output = document.createElement("output");
+  function update() {
+    const factor = value / base;
+    const multiplier = `× ${formatNumber(factor, 2)}`;
+    output.textContent = servings ? `${value} personne${value > 1 ? "s" : ""} (${multiplier})` : multiplier;
+    less.disabled = value <= step;
+    for (const { node, text } of items) node.data = scaleQuantity(text, factor);
+  }
+  update();
+  const control = document.createElement("div");
+  control.className = "scale";
+  control.setAttribute("role", "group");
+  control.setAttribute("aria-label", "Quantités");
+  control.append(less, output, more);
+  heading.after(control);
+}
+
 function render(path, markdown) {
   $("content").innerHTML = DOMPurify.sanitize(marked.parse(splitFrontMatter(markdown).body));
   for (const table of $("content").querySelectorAll("table")) {
@@ -65,6 +123,7 @@ function render(path, markdown) {
     wrapper.append(table);
   }
   makeCheckable(path);
+  makeScalable(path, recipeServings(markdown));
   document.title = recipeTitle(markdown, "Cuisine");
 }
 
