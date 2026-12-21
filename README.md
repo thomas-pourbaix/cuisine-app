@@ -10,7 +10,7 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
   parentheses, percentages or quantities quoted in the steps. The recipe file is not changed.
 - Without a unit, the words naming the ingredient agree with the scaled quantity, plural above 1:
   "1 grosse courgette" becomes "1,7 grosses courgettes". Agreement stops at the first "de", "à", "en" or punctuation.
-- A scaled quantity, unit included, is directly followed by a kitchen-friendly rounding: to the nearest half for what is counted, to the
+- A scaled quantity, unit included, is directly followed by a kitchen-friendly rounding: to the unit for what is counted (to the half for big vegetables such as a squash or a cabbage), to the
   nearest 5 for g, cl and ml (nearest 1 below 10), to the nearest 0.05 for kg and l.
 - Ticks, chosen quantities and unsaved drafts stay on the device.
 

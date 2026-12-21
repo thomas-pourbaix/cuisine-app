@@ -39,29 +39,35 @@ test("servings come from the header only, and are absent when not given", () => 
   assert.equal(recipeServings("---\npersonnes: 0\n---\n"), null);
 });
 
-test("the rounding suits the kitchen: halves for what is counted, 5 by 5 for weights and volumes", () => {
+test("the rounding suits the kitchen: units for what is counted, 5 by 5 for weights and volumes", () => {
   const people = 10 / 6;
   const cases = [
-    ["1 oignon", people, "≈ 1 ½"],
-    ["2 belles pommes de terre", people, "≈ 3 ½"],
-    ["1 grosse courgette", people, "≈ 1 ½"],
+    ["1 oignon", people, "≈ 2"],
+    ["2 belles pommes de terre", people, "≈ 3"],
+    ["1 grosse courgette", people, "≈ 2"],
+    ["1 courge butternut", people, "≈ 1 ½"],
+    ["2 choux-fleurs", 0.7, "≈ 1 ½"],
+    ["2 carottes", 0.7, "≈ 1"],
+    ["1 potimarron", people, "≈ 1 ½"],
     ["20 g de beurre", people, "≈ 35 g"],
     ["10 cl de crème", people, "≈ 15 cl"],
     ["5 g de sel", 0.5, "≈ 3 g"],
     ["1 kg de farine", people, "≈ 1,65 kg"],
-    ["2 à 3 carottes", people, "≈ 3 ½ à 5"],
+    ["2 à 3 carottes", people, "≈ 3 à 5"],
   ];
   for (const [text, factor, expected] of cases) assert.equal(plain(roundedQuantity(text, factor)), expected);
 });
 
 test("the rounding never drops an ingredient to zero", () => {
-  assert.equal(roundedQuantity("1 oignon", 1 / 6), "≈ ½");
+  assert.equal(roundedQuantity("1 oignon", 1 / 6), "≈ 1");
+  assert.equal(roundedQuantity("1 courge", 1 / 6), "≈ ½");
   assert.equal(roundedQuantity("1 g de safran", 0.1), "≈ 1 g");
 });
 
 test("no rounding is shown when it would say nothing new", () => {
   assert.equal(roundedQuantity("150 g de lentilles", 10 / 6), null);
-  assert.equal(roundedQuantity("1 oignon", 1.5), null);
+  assert.equal(roundedQuantity("2 oignons", 1.5), null);
+  assert.equal(roundedQuantity("1 courge", 1.5), null);
   assert.equal(roundedQuantity("33 g de beurre", 1), null);
   assert.equal(roundedQuantity("Quelques noisettes", 2), null);
 });

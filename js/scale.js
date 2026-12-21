@@ -83,6 +83,18 @@ function singular(word) {
   return word;
 }
 
+// The words naming the ingredient: "grosse courgette" in "1 grosse courgette, épluchée".
+function nameWords(text) {
+  const words = [];
+  for (const part of text.trim().split(/\s+/)) {
+    const match = part.match(/^([\p{L}-]+)(.*)$/u);
+    if (!match || STOP.has(match[1].toLowerCase()) || /^['’]/.test(match[2])) break;
+    words.push(match[1]);
+    if (match[2]) break;
+  }
+  return words;
+}
+
 function agree(text, many) {
   const parts = text.split(/(\s+)/);
   for (let i = 0; i < parts.length; i++) {
@@ -115,11 +127,19 @@ export function scaleQuantity(text, factor) {
 
 const roundTo = (value, step) => Math.max(step, Math.round(value / step) * step);
 
-function roundForKitchen(value, unit) {
+// Vegetables big enough to be bought or used by halves; everything else counted is rounded to the unit.
+const BIG = new Set(["ananas", "butternut", "céleri-rave", "chou", "chou-fleur", "citrouille", "courge", "melon",
+  "pastèque", "potimarron", "potiron"]);
+
+// Compound names agree part by part: "choux-fleurs" is "chou-fleur".
+const singularName = (word) => word.split("-").map(singular).join("-").toLowerCase();
+const isBig = (text) => nameWords(text).some((word) => BIG.has(singularName(word)));
+
+function roundForKitchen(value, unit, big) {
   if (isLarge(unit)) return roundTo(value, 0.05);
   // To the nearest 5 would distort small weights: 2,5 g of salt is not 5 g.
   if (unit) return roundTo(value, value >= 10 ? 5 : 1);
-  return roundTo(value, 0.5);
+  return roundTo(value, big ? 0.5 : 1);
 }
 
 function formatRounded(value, unit) {
@@ -133,7 +153,8 @@ export function roundedQuantity(text, factor) {
   if (!found) return null;
   const { unit } = found;
   const exact = found.numbers.map((number) => number * factor);
-  const rounded = exact.map((value) => roundForKitchen(value, unit));
+  const big = !unit && isBig(found.rest);
+  const rounded = exact.map((value) => roundForKitchen(value, unit, big));
   if (rounded.every((value, i) => formatQuantity(value, unit) === formatQuantity(exact[i], unit))) return null;
   return `≈ ${rounded.map((value) => formatRounded(value, unit)).join(found.separator)}${unit && ` ${unit}`}`;
 }
