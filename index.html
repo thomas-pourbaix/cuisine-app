@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>Cuisine</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<main>
+  <p id="status" role="status" hidden></p>
+
+  <section id="setup" hidden>
+    <h1>Cuisine</h1>
+    <p>Colle ta clé GitHub, limitée au dépôt des recettes. Elle reste sur cet appareil.</p>
+    <form id="token-form">
+      <label for="token">Clé GitHub</label>
+      <input id="token" type="password" autocomplete="current-password" required>
+      <button>Enregistrer</button>
+    </form>
+  </section>
+
+  <section id="list" hidden>
+    <h1>Cuisine</h1>
+    <ul id="recipes"></ul>
+    <button id="forget" class="secondary">Oublier la clé sur cet appareil</button>
+  </section>
+
+  <section id="recipe" hidden>
+    <a class="back" href="#">‹ Recettes</a>
+    <article id="content"></article>
+    <button id="reset" class="secondary">Tout décocher</button>
+    <form id="note-form">
+      <label for="note">Ajouter une note</label>
+      <textarea id="note" rows="4" required></textarea>
+      <button>Enregistrer la note</button>
+      <p id="note-status" role="status" hidden></p>
+    </form>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,41 @@
+/* Colours and fonts follow the author's document charter, sized up for a phone in a kitchen. */
+[hidden]:not([hidden="until-found"]) { display: none !important; }
+:root { --ink: #14181d; --accent: #14456f; --accent-pale: #dbe4ee; --line: #e3e7ec; --panel: #f4f6f8; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #fff; color: var(--ink); font: 20px/1.5 Arial, Helvetica, sans-serif;
+  hyphens: auto; -webkit-hyphens: auto; overflow-wrap: break-word; }
+main { max-width: 38rem; margin: 0 auto; padding: 16px 18px 48px; }
+p, li { text-align: justify; }
+h1, h2, h3 { line-height: 1.2; hyphens: none; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.3rem; color: var(--accent); border-bottom: 2px solid var(--accent-pale); padding-bottom: 4px; margin: 2rem 0 .8rem; }
+h3 { font-size: 1.1rem; }
+a { color: var(--accent); }
+ul, ol { padding-left: 1.5rem; }
+li { margin-bottom: .4rem; }
+.back { display: inline-block; padding: 10px 0; text-decoration: none; font-weight: bold; }
+
+#recipes { list-style: none; padding: 0; }
+#recipes a { display: block; padding: 16px; margin-bottom: 12px; background: var(--panel);
+  border: 1px solid var(--accent-pale); border-radius: 10px; text-align: left; text-decoration: none; font-weight: bold; }
+
+.checkable { list-style: none; margin: 0 0 0 -1.5rem; border-bottom: 1px solid var(--line); }
+.checkable label { display: flex; gap: 14px; align-items: flex-start; padding: 11px 0; text-align: left; cursor: pointer; }
+.checkable input { flex: none; width: 26px; height: 26px; margin: 2px 0 0; accent-color: var(--accent); }
+.checkable input:checked + span { text-decoration: line-through; }
+ol { counter-reset: step; }
+ol > .checkable { counter-increment: step; }
+ol > .checkable span::before { content: counter(step) ". "; font-weight: bold; }
+
+.table { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 1rem; }
+th, td { min-width: 9rem; padding: 8px; border: 1px solid var(--line); text-align: left; vertical-align: middle; }
+td:first-child, th:first-child { min-width: 6.5rem; font-weight: bold; }
+th { background: var(--panel); color: var(--ink); }
+
+form { background: var(--panel); border: 1px solid var(--accent-pale); border-radius: 10px; padding: 16px; margin-top: 24px; }
+form label { display: block; font-weight: bold; margin-bottom: 8px; }
+form input, textarea { width: 100%; padding: 12px; font: inherit; color: var(--ink); background: #fff; border: 1px solid var(--accent); border-radius: 8px; }
+button { width: 100%; margin-top: 12px; padding: 14px; font: inherit; font-weight: bold; color: #fff; background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; }
+button.secondary { color: var(--accent); background: #fff; margin-top: 24px; }
+#status { font-weight: bold; }
