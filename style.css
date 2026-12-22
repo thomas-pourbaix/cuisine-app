@@ -1,6 +1,6 @@
 /* Colours and fonts follow the author's document charter, sized up for a phone in a kitchen. */
 [hidden]:not([hidden="until-found"]) { display: none !important; }
-:root { --ink: #14181d; --accent: #14456f; --accent-pale: #dbe4ee; --line: #e3e7ec; --panel: #f4f6f8; }
+:root { --ink: #14181d; --accent: #14456f; --accent-pale: #dbe4ee; --line: #e3e7ec; --panel: #f4f6f8; --done: #c4e8c9; }
 * { box-sizing: border-box; }
 body { margin: 0; background: #fff; color: var(--ink); font: 20px/1.5 Arial, Helvetica, sans-serif;
   hyphens: auto; -webkit-hyphens: auto; overflow-wrap: break-word; }
@@ -59,6 +59,8 @@ legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
 .articles td:nth-child(3) { padding-top: 17px; }
 .articles input { flex: none; width: 26px; height: 26px; margin: 0; accent-color: var(--accent); }
 .articles input:checked + span { text-decoration: line-through; }
+.articles tr:has(input:checked) { background: var(--done); }
+.articles tr:has(input:checked) .bin { background: transparent; }
 
 .table { overflow-x: auto; }
 table { border-collapse: collapse; font-size: 1rem; }
