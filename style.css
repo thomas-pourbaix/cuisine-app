@@ -14,6 +14,9 @@ a { color: var(--accent); }
 ul, ol { padding-left: 1.5rem; }
 li { margin-bottom: .4rem; }
 .back { display: inline-block; padding: 10px 0; text-decoration: none; font-weight: bold; }
+/* Undo stays within reach however long the page. */
+.bar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; min-height: 60px; background: #fff; }
+.undo { width: auto; min-height: 44px; margin: 0; padding: 8px 16px; color: var(--accent); background: #fff; touch-action: manipulation; }
 
 #recipes { list-style: none; padding: 0; }
 #recipes a, .card { display: block; padding: 16px; margin-bottom: 12px; background: var(--panel);
@@ -90,4 +93,3 @@ button.secondary { color: var(--accent); background: #fff; margin-top: 24px; }
 /* Seen from any line of a long list. */
 #courses-status { position: sticky; bottom: 0; margin: 16px 0 0; padding: 12px; font-weight: bold; text-align: left;
   color: var(--ink); background: var(--accent-pale); border-radius: 8px; }
-#courses-status button { width: auto; margin: 0 0 0 8px; padding: 8px 14px; }

@@ -28,8 +28,6 @@ let pending = JSON.parse(localStorage.getItem(PENDING) ?? "[]")
 const INVENTORY = "cuisine:inventory";
 const inventory = new Map(JSON.parse(localStorage.getItem(INVENTORY) ?? "[]"));
 let takingStock = false;
-// A message with a button outlives the save that follows it.
-let keepStatus = false;
 // What Cmd+Z undoes, latest last: { undo, scope, list }. Kept until the page is closed, for changes to the list only.
 let history = [];
 let replaying = false;
@@ -43,6 +41,7 @@ const draftKey = (path) => `cuisine:draft:${path}`;
 
 function show(section) {
   for (const id of ["setup", "list", "recipe", "courses"]) $(id).hidden = id !== section;
+  setHistory(history);
 }
 
 function say(element, message) {
@@ -171,7 +170,7 @@ function render(path, markdown) {
     wrapper.append(table);
   }
   // The boxes they point to are gone.
-  history = history.filter(({ list }) => list);
+  setHistory(history.filter(({ list }) => list));
   ingredients = [];
   currentFactor = 1;
   makeCheckable(path);
@@ -236,7 +235,6 @@ const storeInventory = () => localStorage.setItem(INVENTORY, JSON.stringify([...
 
 // A quantity to buy depends on the stock known at that time: only the article's latest change can be replaced.
 function addPending(change) {
-  keepStatus = false;
   // The whole article is given: whatever was waiting for it no longer counts.
   if (change.items) pending = pending.filter(({ id }) => id !== change.id);
   const last = pending.findLast(({ id }) => id === change.id);
@@ -247,8 +245,19 @@ function addPending(change) {
 
 const scope = () => (takingStock && currentPath === COURSES ? "inventory" : currentPath);
 
+// A change to the list is undone where it shows: on the list, or on the recipe that was just added.
+function undoable() {
+  const entry = history.at(-1);
+  return entry && (entry.scope === scope() || (entry.list && scope() === COURSES)) ? entry : null;
+}
+
+function setHistory(entries) {
+  history = entries;
+  for (const button of document.querySelectorAll(".undo")) button.hidden = !undoable();
+}
+
 function record(entry) {
-  if (!replaying) history.push({ scope: scope(), ...entry });
+  if (!replaying) setHistory([...history, { scope: scope(), ...entry }]);
 }
 
 // To call before the change: remembers these articles as they are in the given list.
@@ -274,7 +283,7 @@ function setTicks(boxes, on) {
 }
 
 function undoEntry(entry) {
-  history = history.filter((other) => other !== entry);
+  setHistory(history.filter((other) => other !== entry));
   replaying = true;
   try { entry.undo(); } finally { replaying = false; }
 }
@@ -306,7 +315,7 @@ async function savePending() {
     storePending();
     // Never redraw under a field being typed in, nor an inventory being taken.
     if (currentPath === COURSES && !takingStock && !document.activeElement?.matches("#aisles input[type=text]")) renderCourses();
-    if (currentPath === COURSES && !keepStatus) say($("courses-status"), "");
+    if (currentPath === COURSES) say($("courses-status"), "");
   } catch (error) {
     if (currentPath === COURSES) say($("courses-status"), `Changement gardé sur cet appareil, pas encore enregistré. ${explain(error)}`);
   }
@@ -362,19 +371,13 @@ function quantityControl(article) {
 
 function removeFromList(article) {
   const { id, name } = article;
-  const entry = { scope: COURSES, ...listEntry([article]) };
-  history.push(entry);
+  record(listEntry([article]));
   addPending({ id, name, items: [] });
   inventory.delete(id);
   storeInventory();
   renderCourses();
   saveSoon();
-  const undo = element("button", "Annuler");
-  undo.type = "button";
-  undo.addEventListener("click", () => undoEntry(entry));
-  say($("courses-status"), `« ${name} » retiré. `);
-  $("courses-status").append(undo);
-  keepStatus = true;
+  say($("courses-status"), `« ${name} » retiré.`);
 }
 
 const listArticles = () => groupByAisle(parseList(shownList()), aisles);
@@ -453,7 +456,7 @@ function renderInventory() {
 
 function showInventory(on) {
   takingStock = on;
-  history = history.filter((entry) => entry.scope !== "inventory");
+  setHistory(history.filter((entry) => entry.scope !== "inventory"));
   $("inventory").hidden = !on;
   $("shopping").hidden = on;
   say($("courses-status"), "");
@@ -535,7 +538,7 @@ async function openRecipe(path) {
 
 async function route() {
   savePending();
-  history = history.filter(({ list }) => list);
+  setHistory(history.filter(({ list }) => list));
   currentPath = decodeURIComponent(location.hash.slice(1)) || null;
   show(null);
   if (!token()) {
@@ -610,7 +613,7 @@ $("shop-form").addEventListener("submit", async (event) => {
       entry = listEntry(added, applyPending(markdown, pending));
       return addItems(markdown, items);
     }, `ajout de ${source}`);
-    history.push({ scope: path, ...entry });
+    setHistory([...history, { scope: path, ...entry }]);
     if (currentPath !== path) return;
     closeShop();
     const link = element("a", "Voir la liste");
@@ -703,6 +706,10 @@ $("inventory-cancel").addEventListener("click", () => {
   } });
 });
 
+for (const button of document.querySelectorAll(".undo")) {
+  button.addEventListener("click", () => { if (undoable()) undoEntry(undoable()); });
+}
+
 // In a field, Cmd+Z first undoes the typing, as anywhere else.
 let atFocus = "";
 document.addEventListener("focusin", ({ target }) => { atFocus = target.value; });
@@ -711,9 +718,8 @@ const isTyping = (el) => el.matches("textarea") || (el.matches("input:not([type=
 document.addEventListener("keydown", (event) => {
   if (event.key.toLowerCase() !== "z" || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
   if (isTyping(document.activeElement)) return;
-  const entry = history.at(-1);
-  // A change to the list is undone where it shows: on the list, or on the recipe that was just added.
-  if (!entry || !(entry.scope === scope() || (entry.list && scope() === COURSES))) return;
+  const entry = undoable();
+  if (!entry) return;
   event.preventDefault();
   undoEntry(entry);
 });

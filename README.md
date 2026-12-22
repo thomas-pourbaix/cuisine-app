@@ -25,7 +25,7 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
   `- courgette : 300 g` also gives the weight of one piece, used only when recipes mix pieces and grams: the total is
   then an estimate, "≈ 2,2 kg". Without it both are shown, "2 + 1,6 kg".
   The longest match wins; anything unknown goes to "À ranger".
-- Cmd+Z (or Ctrl+Z) undoes the last actions one by one: ticks, quantities, and any change to the shopping list,
+- The "Annuler" button at the top, or Cmd+Z (Ctrl+Z), undoes the last actions one by one: ticks, quantities, and any change to the shopping list,
   emptying included. In a field it undoes the typing first. Saved notes are not undone.
 - Ticks, chosen quantities and unsaved drafts stay on the device.
 

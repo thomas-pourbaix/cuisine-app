@@ -33,7 +33,10 @@
   </section>
 
   <section id="recipe" hidden>
-    <a class="back" href="#">‹ Recettes</a>
+    <div class="bar">
+      <a class="back" href="#">‹ Recettes</a>
+      <button type="button" class="undo" hidden>Annuler</button>
+    </div>
     <article id="content"></article>
     <button id="shop">Ajouter aux courses</button>
     <form id="shop-form" hidden>
@@ -42,7 +45,7 @@
         <ul id="shop-items"></ul>
       </fieldset>
       <button>Ajouter à la liste</button>
-      <button id="shop-cancel" type="button" class="secondary">Annuler</button>
+      <button id="shop-cancel" type="button" class="secondary">Fermer</button>
     </form>
     <p id="shop-status" role="status" hidden></p>
     <button id="reset" class="secondary">Tout décocher</button>
@@ -55,7 +58,10 @@
   </section>
 
   <section id="courses" hidden>
-    <a class="back" href="#">‹ Recettes</a>
+    <div class="bar">
+      <a class="back" href="#">‹ Recettes</a>
+      <button type="button" class="undo" hidden>Annuler</button>
+    </div>
     <h1>Liste de courses</h1>
     <div id="shopping">
     <button id="inventory-start" class="secondary">Faire l'inventaire</button>
@@ -76,7 +82,7 @@
       <p>Qu'est-ce que tu as déjà ? Coche ce que tu as en quantité suffisante. Si tu n'en as qu'une partie, écris combien.</p>
       <div id="inventory-aisles"></div>
       <button id="inventory-done">Terminé</button>
-      <button id="inventory-cancel" class="secondary">Annuler</button>
+      <button id="inventory-cancel" class="secondary">Quitter sans enregistrer</button>
     </div>
     <p id="courses-status" role="status" hidden></p>
     <template id="bin">
