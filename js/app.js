@@ -5,7 +5,7 @@ import {
   mealSource, parseAisles, parseList, parseQuantity, restoreArticle, setMealItems, setQuantity, setStock, stepQuantity, stockOf,
 } from "./courses.js";
 import { addNote, AISLES, LIST, listRecipes, MENUS, readOptional, readRecipe, updateList, updateMenus } from "./github.js";
-import { dayName, mealName, nextDays, readMeal, setMeal, SLOTS } from "./menus.js";
+import { mealName, nextDays, readMeal, setMeal, shortDay, SLOTS } from "./menus.js";
 import { localDate, recipeTitle, splitFrontMatter } from "./recipe.js";
 import { formatNumber, recipeServings, roundedQuantity, scaleLine, scaleQuantity, shoppingLine } from "./scale.js";
 
@@ -41,8 +41,9 @@ const MEALS = "cuisine:menus";
 const pendingMeals = new Map(JSON.parse(localStorage.getItem(MEALS) ?? "[]"));
 // The page says that a change could not be saved: any other message outlives the save.
 let mealsUnsaved = false;
-// The meal a dish is being added to.
+// The meal whose settings are open, and whether a dish is being added to it.
 let openMeal = null;
+let adding = false;
 let saveTimer;
 let writes = Promise.resolve();
 
@@ -648,7 +649,7 @@ const sameDish = (one, other) => one.title === other.title && one.path === other
 
 function addDish(key, dish) {
   const meal = shownMeal(key);
-  openMeal = null;
+  adding = false;
   if (meal.dishes.some((other) => sameDish(other, dish))) return renderMenus();
   const people = meal.people ?? recipes.get(dish.path)?.servings ?? null;
   changeMeal(key, { people, dishes: [...meal.dishes, dish] });
@@ -712,39 +713,66 @@ function dishForm(key) {
   return form;
 }
 
+// One meal of the week at a glance; pressing it opens its settings under the line of its day.
+function mealCell(key) {
+  const { people, dishes } = shownMeal(key);
+  const scaled = people && dishes.some(({ path }) => recipes.get(path)?.servings);
+  const names = element("span", ...dishes.map(({ title }) => element("span", title)));
+  names.className = "names";
+  const label = [mealName(key), dishes.map(({ title }) => title).join(", ") || "rien de prévu", scaled && `${people} personnes`];
+  const cell = iconButton(dishes.length ? names : "+", label.filter(Boolean).join(" : "), () => {
+    openMeal = openMeal === key ? null : key;
+    adding = false;
+    if (!mealsUnsaved) say($("menus-status"), "");
+    renderMenus();
+    $("days").querySelector(".meal")?.scrollIntoView({ block: "nearest" });
+  });
+  if (scaled) cell.append(element("span", `(${people})`));
+  cell.className = `cell ${key.split(" ")[1]}${dishes.length ? "" : " empty"}`;
+  cell.setAttribute("aria-expanded", String(openMeal === key));
+  return cell;
+}
+
 function mealBlock(key) {
-  const [, slot] = key.split(" ");
   const meal = shownMeal(key);
-  const head = element("div", element("strong", slot === "midi" ? "Midi" : "Soir"));
-  head.className = "meal-head";
+  const name = mealName(key);
   const { people } = meal;
+  const head = element("div", element("strong", name[0].toUpperCase() + name.slice(1)));
+  head.className = "meal-head";
   const servings = meal.dishes.map(({ path }) => recipes.get(path)?.servings).find(Boolean);
   if (servings) {
-    head.append(stepper(`${people ?? servings} pers.`, people ?? servings, 1, [`Moins de personnes, ${mealName(key)}`, `Plus de personnes, ${mealName(key)}`],
+    head.append(stepper(`${people ?? servings} pers.`, people ?? servings, 1, [`Moins de personnes, ${name}`, `Plus de personnes, ${name}`],
       (next) => changeMeal(key, { ...meal, people: next })));
   }
-  // Next to the people stepper a second "+" would be pressed by mistake: a filled meal gets it below, in words.
-  const filled = meal.dishes.length > 0;
-  const add = iconButton(filled ? "+ un plat" : "+", `Ajouter un plat, ${mealName(key)}`, () => {
-    openMeal = openMeal === key ? null : key;
-    renderMenus();
-    if (openMeal) $("days").querySelector("select").focus();
-  });
-  add.className = filled ? "add more" : "add";
-  add.setAttribute("aria-expanded", String(openMeal === key));
-  if (!filled) head.append(add);
   const block = element("div", head);
   block.className = "meal";
-  if (filled) block.append(element("ul", ...meal.dishes.map((dish) => dishLine(key, dish))), add);
-  if (openMeal === key) block.append(dishForm(key));
+  if (meal.dishes.length) block.append(element("ul", ...meal.dishes.map((dish) => dishLine(key, dish))));
+  if (adding || !meal.dishes.length) {
+    block.append(dishForm(key));
+  } else {
+    const add = iconButton("+ un plat", `Ajouter un plat, ${name}`, () => {
+      adding = true;
+      renderMenus();
+      $("days").querySelector("select").focus();
+    });
+    add.className = "add";
+    block.append(add);
+  }
   return block;
 }
 
 function renderMenus() {
   const focused = document.activeElement?.closest?.("#days") ? document.activeElement.getAttribute("aria-label") : null;
-  $("days").replaceChildren(...nextDays(localDate(), 7).flatMap((day, index) => {
-    const name = dayName(day);
-    return [element("h2", index ? name[0].toUpperCase() + name.slice(1) : `Aujourd'hui, ${name}`), ...SLOTS.map((slot) => mealBlock(`${day} ${slot}`))];
+  // The class gives the line of the grid on a wide screen, where days are columns.
+  const title = (text, line) => {
+    const result = element("strong", text);
+    result.className = line;
+    return result;
+  };
+  const titles = [title("", "day"), title("Midi", "midi"), title("Soir", "soir")];
+  $("days").replaceChildren(...titles, ...nextDays(localDate(), 7).flatMap((day) => {
+    const keys = SLOTS.map((slot) => `${day} ${slot}`);
+    return [title(shortDay(day), "day"), ...keys.map(mealCell), ...keys.filter((key) => key === openMeal).map(mealBlock)];
   }));
   if (focused) [...$("days").querySelectorAll("button")].find((el) => el.getAttribute("aria-label") === focused)?.focus();
 }

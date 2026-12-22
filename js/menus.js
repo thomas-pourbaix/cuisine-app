@@ -58,7 +58,10 @@ export function nextDays(today, count) {
     localDate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + index)));
 }
 
-export const dayName = (day) => toDate(day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+const dayName = (day) => toDate(day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+
+// "mar. 23"
+export const shortDay = (day) => toDate(day).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" });
 
 // "mardi 23 décembre, soir"
 export function mealName(key) {

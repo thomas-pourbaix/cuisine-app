@@ -80,9 +80,20 @@ legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
   border-bottom: 1px solid var(--line); font-size: 1rem; text-align: left; }
 #stock li button { flex: none; width: auto; min-height: 44px; margin: 0; padding: 8px 14px; color: var(--accent); background: #fff; }
 
-.meal { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 1rem; }
-.meal-head { min-height: 44px; }
-.meal-head, .meal li { display: grid; grid-template-columns: minmax(0, 1fr) 172px 44px; column-gap: 4px; align-items: center; }
+/* The week fits one phone screen: a line per day, lunch and dinner side by side. */
+#days { display: grid; grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr); gap: 4px; align-items: stretch; font-size: 1rem; }
+#days > strong { align-self: center; }
+.cell { display: flex; gap: 4px; justify-content: space-between; align-items: center; min-height: 52px; margin: 0; padding: 4px 8px;
+  font-size: .9rem; line-height: 1.25; text-align: left; color: var(--ink); background: #fff; border-color: var(--accent-pale); touch-action: manipulation; }
+.cell.empty { justify-content: center; font-size: 1.2rem; color: var(--accent); }
+.cell[aria-expanded=true] { background: var(--accent-pale); border-color: var(--accent); }
+.names { min-width: 0; hyphens: none; }
+.names span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.names span:only-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+
+.meal { grid-column: 1 / -1; margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 10px; }
+.meal-head, .meal li { display: grid; grid-template-columns: minmax(0, 1fr) 160px 44px; column-gap: 4px; align-items: center; }
+.meal-head { grid-template-columns: minmax(0, 1fr) 160px; min-height: 44px; }
 .meal .steps { grid-column: 2; align-items: center; }
 .meal output { flex: 1; text-align: center; font-weight: bold; }
 .meal ul { list-style: none; margin: 0; padding: 0; }
@@ -93,14 +104,28 @@ legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
 .meal .steps button, .meal .add, .meal .bin { width: 44px; height: 44px; margin: 0; padding: 0; line-height: 1; color: var(--accent);
   background: #fff; touch-action: manipulation; }
 .meal .steps button:disabled { color: var(--ink); background: var(--panel); border-style: dashed; }
-.meal .add { grid-column: 3; font-size: 1.4rem; }
-.meal .more { width: auto; padding: 0 14px; font-size: 1rem; }
+.meal .add { width: auto; padding: 0 14px; font-size: 1rem; }
 .meal .bin { grid-column: 3; border-color: transparent; }
 .meal .bin svg { display: block; margin: auto; }
 .meal form { margin: 8px 0; }
 .meal select { width: 100%; margin-bottom: 12px; padding: 12px; font: inherit; color: var(--ink); background: #fff;
   border: 1px solid var(--accent); border-radius: 8px; }
 #menus > .card { margin-top: 24px; }
+
+/* On a computer the week takes the whole width: a column per day, dish names in full. */
+@media (min-width: 900px) {
+  main:has(> #menus:not([hidden])) { max-width: 100rem; }
+  #days { grid-template-columns: 48px repeat(7, minmax(0, 1fr)); gap: 8px; }
+  #days > .day { grid-row: 1; text-align: center; }
+  #days > .midi { grid-row: 2; }
+  #days > .soir { grid-row: 3; }
+  .cell { min-height: 130px; padding: 10px; font-size: 1rem; }
+  .cell:not(.empty) { flex-direction: column; justify-content: flex-start; align-items: flex-start; }
+  .names { max-width: 100%; }
+  .names span, .names span:only-child { display: block; white-space: normal; margin-bottom: 6px; }
+  .meal { grid-row: 4; width: 100%; max-width: 40rem; margin-top: 8px; }
+  #menus > .card { max-width: 40rem; }
+}
 
 .table { overflow-x: auto; }
 table { border-collapse: collapse; font-size: 1rem; }
