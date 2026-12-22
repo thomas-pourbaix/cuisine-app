@@ -390,13 +390,17 @@ function putBack({ id, name }) {
   savePending();
 }
 
+// Ticked, rather than a quantity typed: what is held is just what is needed.
+const isTicked = (need, have) => JSON.stringify(need.amounts) === JSON.stringify(have.amounts);
+
 function renderStock(articles) {
   $("stock").hidden = !articles.length;
   $("stock-title").textContent = `Déjà en stock (${articles.length})`;
   $("stock-items").replaceChildren(...articles.map((article) => {
-    const { name, needTotal } = article;
+    const { name, need, have } = article;
+    const held = isTicked(need, have) ? article.needTotal : article.haveTotal;
     const back = iconButton("Remettre", `Remettre ${name} dans la liste`, () => putBack(article));
-    return element("li", element("span", needTotal ? `${name} : ${needTotal}` : name), back);
+    return element("li", element("span", held ? `${name} : ${held}` : name), back);
   }));
 }
 
@@ -407,8 +411,10 @@ function inventoryLine({ id, name, weight, need, needTotal, have }) {
   const box = checkbox(false, (on) => keep(on ? need : null));
   const draw = () => {
     box.checked = Boolean(current) && isEnough(need, current, weight);
-    field.hidden = !measured || box.checked;
-    field.value = current && !box.checked ? formatStock(current) : "";
+    // More than needed stays visible: the surplus counts for recipes added later.
+    const plain = box.checked && isTicked(need, current);
+    field.hidden = !measured || plain;
+    field.value = current && !plain ? formatStock(current) : "";
     field.removeAttribute("aria-invalid");
   };
   const keep = (next) => {

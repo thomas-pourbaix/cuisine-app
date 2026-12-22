@@ -17,7 +17,8 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
   One ingredient is one line, with or without a quantity; a count and a weight are shown side by side.
   Adding an article by hand never repeats one already listed. Its quantity is changed on its line; the difference with
   the recipes is written without a source: `- 1 oignon`, or `- moins 1 oignon`.
-- Before leaving, an inventory asks what is already at home: ticked for enough, or a quantity for a part of it. It is
+- Before leaving, an inventory asks what is already at home: ticked for enough, or the quantity held, less or
+  more than needed. It is
   written as `- moins 2 oignons · en stock`, in one commit. The list then shows what is left to buy; articles fully in
   stock are folded at the bottom. Only the quantity declared is covered, so a recipe added later shows what it adds.
   Emptying the list also forgets the inventory: there is no permanent stock.
