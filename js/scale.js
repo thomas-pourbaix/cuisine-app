@@ -8,6 +8,7 @@ const NUMBER = [
   `\\d+${SPACE}+\\d+/\\d+`, // 1 1/2
   "\\d+/\\d+",
   "\\d+[.,]\\d+",
+  `\\d+${SPACE}+[¼½¾⅓⅔]`, // 1 ½
   "\\d*[¼½¾⅓⅔]",
   "\\d+",
 ].join("|");
@@ -39,7 +40,7 @@ const isLarge = (unit) => /^(kg|l)$/i.test(unit);
 const formatQuantity = (value, unit) => formatNumber(value, isLarge(unit) ? 2 : value >= 10 ? 0 : value >= 1 ? 1 : 2);
 
 // The first number of an ingredient line that is a quantity, or both ends of a range.
-function findQuantity(text) {
+export function findQuantity(text) {
   for (const match of text.matchAll(QUANTITY)) {
     const before = text.slice(0, match.index);
     const after = text.slice(match.index + match[0].length);
@@ -73,7 +74,7 @@ function plural(word) {
   return `${word}s`;
 }
 
-function singular(word) {
+export function singular(word) {
   const lower = word.toLowerCase();
   if (SINGULARS[lower]) return SINGULARS[lower];
   if (INVARIABLE.has(lower)) return word;
@@ -95,7 +96,7 @@ function nameWords(text) {
   return words;
 }
 
-function agree(text, many) {
+export function agree(text, many) {
   const parts = text.split(/(\s+)/);
   for (let i = 0; i < parts.length; i++) {
     if (/^\s*$/.test(parts[i])) continue;
@@ -142,7 +143,7 @@ function roundForKitchen(value, unit, big) {
   return roundTo(value, big ? 0.5 : 1);
 }
 
-function formatRounded(value, unit) {
+export function formatRounded(value, unit) {
   if (unit || Number.isInteger(value)) return formatNumber(value, 2);
   return value < 1 ? "½" : `${formatNumber(Math.floor(value), 0)} ½`;
 }
@@ -157,4 +158,13 @@ export function roundedQuantity(text, factor) {
   const rounded = exact.map((value) => roundForKitchen(value, unit, big));
   if (rounded.every((value, i) => formatQuantity(value, unit) === formatQuantity(exact[i], unit))) return null;
   return `≈ ${rounded.map((value) => formatRounded(value, unit)).join(found.separator)}${unit && ` ${unit}`}`;
+}
+
+// The line to write on a shopping list: the rounded quantity replaces the exact one.
+export function shoppingLine(text, factor) {
+  const rounded = roundedQuantity(text, factor)?.slice(2);
+  if (!rounded) return scaleQuantity(text, factor);
+  const found = findQuantity(text);
+  const largest = Math.max(...findQuantity(rounded).numbers);
+  return found.before + rounded + (found.unit ? found.rest : agree(found.rest, largest > 1));
 }

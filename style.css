@@ -16,7 +16,7 @@ li { margin-bottom: .4rem; }
 .back { display: inline-block; padding: 10px 0; text-decoration: none; font-weight: bold; }
 
 #recipes { list-style: none; padding: 0; }
-#recipes a { display: block; padding: 16px; margin-bottom: 12px; background: var(--panel);
+#recipes a, .card { display: block; padding: 16px; margin-bottom: 12px; background: var(--panel);
   border: 1px solid var(--accent-pale); border-radius: 10px; text-align: left; text-decoration: none; font-weight: bold; }
 
 .checkable { list-style: none; margin: 0 0 0 -1.5rem; border-bottom: 1px solid var(--line); }
@@ -32,6 +32,26 @@ ol > .checkable span::before { content: counter(step) ". "; font-weight: bold; }
 .scale button { flex: none; width: 52px; height: 52px; margin: 0; padding: 0; font-size: 1.5rem; line-height: 1;
   color: var(--accent); background: #fff; touch-action: manipulation; }
 .scale button:disabled { color: var(--ink); background: var(--panel); border-style: dashed; cursor: not-allowed; }
+
+fieldset { border: 0; margin: 0; padding: 0; }
+legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
+#shop-items { padding: 0; }
+#shop-items .checkable { margin: 0; }
+/* Ticked means "to buy" here, not "done". */
+#shop-items input:checked + span { text-decoration: none; }
+#shop-items label { margin: 0; font-weight: normal; }
+
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* No minimum width: the three columns must fit a phone without scrolling. */
+.articles { width: 100%; table-layout: fixed; }
+.articles th, .articles td { min-width: 0; padding: 8px 6px; vertical-align: top; font-weight: normal; }
+.articles th { font-weight: bold; }
+.articles col:nth-child(1) { width: 44%; }
+.articles col:nth-child(2) { width: 20%; }
+.articles td:nth-child(2) { font-weight: bold; }
+.articles label { display: flex; gap: 10px; align-items: flex-start; min-height: 32px; cursor: pointer; }
+.articles input { flex: none; width: 26px; height: 26px; margin: 0; accent-color: var(--accent); }
+.articles input:checked + span, .articles tr:has(input:checked) td:nth-child(2) { text-decoration: line-through; }
 
 .table { overflow-x: auto; }
 table { border-collapse: collapse; font-size: 1rem; }

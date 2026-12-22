@@ -1,13 +1,19 @@
 import { marked } from "../vendor/marked.js";
 import DOMPurify from "../vendor/purify.js";
-import { addNote, listRecipes, readRecipe } from "./github.js";
+import { addItems, EMPTY_LIST, groupByAisle, parseAisles, parseList } from "./courses.js";
+import { addNote, AISLES, LIST, listRecipes, readOptional, readRecipe, updateList } from "./github.js";
 import { localDate, recipeTitle, splitFrontMatter } from "./recipe.js";
-import { formatNumber, recipeServings, roundedQuantity, scaleLine, scaleQuantity } from "./scale.js";
+import { formatNumber, recipeServings, roundedQuantity, scaleLine, scaleQuantity, shoppingLine } from "./scale.js";
 
 const $ = (id) => document.getElementById(id);
 const TOKEN = "cuisine:token";
 const CHECKABLE = ["Ingrédients", "Déroulé"];
+const COURSES = "courses";
 let currentPath = null;
+let currentTitle = "";
+let currentFactor = 1;
+let ingredients = [];
+let aisles = [];
 
 const token = () => localStorage.getItem(TOKEN);
 const checksKey = (path) => `cuisine:checks:${path}`;
@@ -15,7 +21,7 @@ const scaleKey = (path) => `cuisine:scale:${path}`;
 const draftKey = (path) => `cuisine:draft:${path}`;
 
 function show(section) {
-  for (const id of ["setup", "list", "recipe"]) $(id).hidden = id !== section;
+  for (const id of ["setup", "list", "recipe", "courses"]) $(id).hidden = id !== section;
 }
 
 function say(element, message) {
@@ -39,6 +45,7 @@ function makeCheckable(path) {
       for (const item of el.querySelectorAll("li")) {
         // Identified by its text: positions move when the recipe is edited.
         const key = item.textContent.trim();
+        if (heading.textContent.trim() === "Ingrédients") ingredients.push(key);
         const box = document.createElement("input");
         box.type = "checkbox";
         box.checked = checked.has(key);
@@ -103,6 +110,8 @@ function makeScalable(path, servings) {
   const output = document.createElement("output");
   function update() {
     const factor = value / base;
+    currentFactor = factor;
+    closeShop();
     const multiplier = `× ${formatNumber(factor, 2)}`;
     output.textContent = servings ? `${value} personne${value > 1 ? "s" : ""} (${multiplier})` : multiplier;
     less.disabled = value <= step;
@@ -133,9 +142,13 @@ function render(path, markdown) {
     table.replaceWith(wrapper);
     wrapper.append(table);
   }
+  ingredients = [];
+  currentFactor = 1;
   makeCheckable(path);
+  closeShop();
+  $("shop").hidden = !ingredients.length;
   makeScalable(path, recipeServings(markdown));
-  document.title = recipeTitle(markdown, "Cuisine");
+  document.title = currentTitle = recipeTitle(markdown, "Cuisine");
 }
 
 async function openList() {
@@ -158,12 +171,66 @@ async function openList() {
   show("list");
 }
 
+function closeShop() {
+  $("shop-form").hidden = true;
+  $("shop").hidden = false;
+}
+
+function checkbox(checked, onChange) {
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = checked;
+  if (onChange) box.addEventListener("change", () => onChange(box.checked));
+  return box;
+}
+
+function element(tag, ...children) {
+  const result = document.createElement(tag);
+  result.append(...children);
+  return result;
+}
+
+function renderCourses(markdown) {
+  const groups = groupByAisle(parseList(markdown), aisles);
+  const checked = new Set(JSON.parse(localStorage.getItem(checksKey(LIST)) ?? "[]"));
+  $("aisles").replaceChildren(...groups.flatMap(({ name, articles }, index) => {
+    const rows = articles.map(({ key, name, total, parts }) => {
+      const box = checkbox(checked.has(key), (on) => {
+        on ? checked.add(key) : checked.delete(key);
+        localStorage.setItem(checksKey(LIST), JSON.stringify([...checked]));
+      });
+      const details = parts.map(({ amount, source }) => element("div", amount ? `${amount} : ${source}` : source));
+      return element("tr", element("td", element("label", box, element("span", name))), element("td", total), element("td", ...details));
+    });
+    const header = element("tr", ...["Article", "Total", "Pour"].map((text) => element("th", text)));
+    const table = element("table", element("colgroup", element("col"), element("col"), element("col")), element("thead", header), element("tbody", ...rows));
+    // Column titles are read once; repeated for every aisle they would only be noise.
+    if (index > 0) table.tHead.className = "unseen";
+    table.className = "articles";
+    return [element("h2", name), table];
+  }));
+  $("courses-empty").hidden = groups.length > 0;
+  $("clear").hidden = groups.length === 0;
+}
+
+async function openCourses() {
+  const [list, known] = await Promise.all([readOptional(token(), LIST), readOptional(token(), AISLES)]);
+  if (currentPath !== COURSES) return;
+  aisles = parseAisles(known?.markdown ?? "");
+  renderCourses(list?.markdown ?? "");
+  say($("courses-status"), "");
+  document.title = "Liste de courses";
+  show("courses");
+  scrollTo(0, 0);
+}
+
 async function openRecipe(path) {
   const { markdown } = await readRecipe(token(), path);
   if (currentPath !== path) return;
   render(path, markdown);
   $("note").value = localStorage.getItem(draftKey(path)) ?? "";
   say($("note-status"), "");
+  say($("shop-status"), "");
   show("recipe");
   scrollTo(0, 0);
 }
@@ -179,7 +246,7 @@ async function route() {
   say($("status"), "Chargement…");
   const path = currentPath;
   try {
-    await (path ? openRecipe(path) : openList());
+    await (path === COURSES ? openCourses() : path ? openRecipe(path) : openList());
     if (currentPath === path) say($("status"), "");
   } catch (error) {
     if (currentPath !== path) return;
@@ -203,6 +270,75 @@ $("forget").addEventListener("click", () => {
 $("reset").addEventListener("click", () => {
   localStorage.removeItem(checksKey(currentPath));
   route();
+});
+
+$("shop").addEventListener("click", () => {
+  const factor = currentFactor;
+  $("shop-items").replaceChildren(...ingredients.map((text) => {
+    const line = shoppingLine(text, factor);
+    const item = element("li", element("label", checkbox(true), element("span", line)));
+    item.className = "checkable";
+    item.dataset.line = line;
+    return item;
+  }));
+  say($("shop-status"), "");
+  $("shop").hidden = true;
+  $("shop-form").hidden = false;
+});
+
+$("shop-cancel").addEventListener("click", closeShop);
+
+$("shop-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const path = currentPath;
+  const source = currentTitle;
+  const items = [...$("shop-items").children].filter((item) => item.querySelector("input").checked)
+    .map((item) => ({ text: item.dataset.line, source }));
+  if (!items.length) return closeShop();
+  const button = event.target.querySelector("button");
+  button.disabled = true;
+  say($("shop-status"), "Enregistrement…");
+  try {
+    await updateList(token(), (markdown) => addItems(markdown, items), `ajout de ${source}`);
+    if (currentPath !== path) return;
+    closeShop();
+    const link = element("a", "Voir la liste");
+    link.href = `#${COURSES}`;
+    say($("shop-status"), `${items.length} ingrédient${items.length > 1 ? "s ajoutés" : " ajouté"} aux courses. `);
+    $("shop-status").append(link);
+  } catch (error) {
+    if (currentPath === path) say($("shop-status"), `Rien n'a été ajouté. ${explain(error)}`);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function changeList(button, change, message, onSaved) {
+  button.disabled = true;
+  say($("courses-status"), "Enregistrement…");
+  try {
+    const markdown = await updateList(token(), change, message);
+    onSaved();
+    if (currentPath === COURSES) renderCourses(markdown);
+    say($("courses-status"), "");
+  } catch (error) {
+    say($("courses-status"), `La liste n'a pas changé. ${explain(error)}`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("article-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = $("article").value.trim();
+  if (!text) return;
+  changeList(event.target.querySelector("button"), (markdown) => addItems(markdown, [{ text, source: "" }]),
+    "article ajouté", () => { $("article").value = ""; });
+});
+
+$("clear").addEventListener("click", () => {
+  if (!confirm("Vider toute la liste de courses ?")) return;
+  changeList($("clear"), () => EMPTY_LIST, "liste vidée", () => localStorage.removeItem(checksKey(LIST)));
 });
 
 // The draft survives a closed tab or a failed save.

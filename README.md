@@ -12,6 +12,10 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
   "1 grosse courgette" becomes "1,7 grosses courgettes". Agreement stops at the first "de", "à", "en" or punctuation.
 - A scaled quantity, unit included, is directly followed by a kitchen-friendly rounding: to the unit for what is counted (to the half for big vegetables such as a squash or a cabbage), to the
   nearest 5 for g, cl and ml (nearest 1 below 10), to the nearest 0.05 for kg and l.
+- A shopping list lives in `courses.md`, one bullet per article: `- 2 oignons · Recipe`. A recipe adds its ingredients
+  there, at the chosen quantity, rounded. The page sums the same ingredient and shows each recipe's share.
+- `rayons.md` sorts articles into aisles: a `##` heading per aisle, in shop order, then one bullet per known word.
+  The longest match wins; anything unknown goes to "À ranger".
 - Ticks, chosen quantities and unsaved drafts stay on the device.
 
 ## Access key

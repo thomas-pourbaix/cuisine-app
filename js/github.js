@@ -30,24 +30,42 @@ export async function readRecipe(token, path) {
   return { sha: file.sha, markdown: decodeBase64(file.content) };
 }
 
-// Re-reads the file just before writing; GitHub refuses the write (409) if it changed meanwhile.
-export async function addNote(token, path, date, text) {
+// null when the file does not exist yet.
+export async function readOptional(token, path) {
+  try {
+    return await readRecipe(token, path);
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+}
+
+// Re-reads the file just before writing; GitHub refuses the write (409, or 422 for a file created
+// meanwhile) if it changed in between.
+async function updateFile(token, path, change, message, read = readRecipe) {
   for (let attempt = 1; ; attempt++) {
-    const { sha, markdown } = await readRecipe(token, path);
-    const updated = appendNote(markdown, date, text);
-    const name = path.split("/").pop().replace(/\.md$/, "");
+    const file = await read(token, path);
+    const updated = change(file?.markdown ?? "");
     try {
       await request(token, path, {
         method: "PUT",
-        body: JSON.stringify({
-          message: `${name} : note du ${date}`,
-          content: encodeBase64(updated),
-          sha,
-        }),
+        body: JSON.stringify({ message, content: encodeBase64(updated), sha: file?.sha }),
       });
       return updated;
     } catch (error) {
-      if (error.status !== 409 || attempt === 3) throw error;
+      if (![409, 422].includes(error.status) || attempt === 3) throw error;
     }
   }
+}
+
+export function addNote(token, path, date, text) {
+  const name = path.split("/").pop().replace(/\.md$/, "");
+  return updateFile(token, path, (markdown) => appendNote(markdown, date, text), `${name} : note du ${date}`);
+}
+
+export const LIST = "courses.md";
+export const AISLES = "rayons.md";
+
+export function updateList(token, change, message) {
+  return updateFile(token, LIST, change, `courses : ${message}`, readOptional);
 }

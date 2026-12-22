@@ -26,6 +26,8 @@
 
   <section id="list" hidden>
     <h1>Cuisine</h1>
+    <a class="card" href="#courses">Liste de courses</a>
+    <h2>Recettes</h2>
     <ul id="recipes"></ul>
     <button id="forget" class="secondary">Oublier la clé sur cet appareil</button>
   </section>
@@ -33,6 +35,16 @@
   <section id="recipe" hidden>
     <a class="back" href="#">‹ Recettes</a>
     <article id="content"></article>
+    <button id="shop">Ajouter aux courses</button>
+    <form id="shop-form" hidden>
+      <fieldset>
+        <legend>Décoche ce que tu as déjà</legend>
+        <ul id="shop-items"></ul>
+      </fieldset>
+      <button>Ajouter à la liste</button>
+      <button id="shop-cancel" type="button" class="secondary">Annuler</button>
+    </form>
+    <p id="shop-status" role="status" hidden></p>
     <button id="reset" class="secondary">Tout décocher</button>
     <form id="note-form">
       <label for="note">Ajouter une note</label>
@@ -40,6 +52,20 @@
       <button>Enregistrer la note</button>
       <p id="note-status" role="status" hidden></p>
     </form>
+  </section>
+
+  <section id="courses" hidden>
+    <a class="back" href="#">‹ Recettes</a>
+    <h1>Liste de courses</h1>
+    <div id="aisles"></div>
+    <p id="courses-empty" hidden>La liste est vide.</p>
+    <form id="article-form">
+      <label for="article">Ajouter un article</label>
+      <input id="article" type="text" autocomplete="off" placeholder="Parmesan 160 g" required>
+      <button>Ajouter</button>
+    </form>
+    <p id="courses-status" role="status" hidden></p>
+    <button id="clear" class="secondary">Vider la liste</button>
   </section>
 </main>
 </body>
