@@ -123,3 +123,32 @@ test("a late change does not bring back a removed article, and undoing a removal
   assert.equal(setQuantity(removed, { id: "oignon", name: "oignons" }, { amount: 7, unit: "" }), removed);
   assert.deepEqual(row(addItems(removed, articleItems(LISTED, "oignon")), "oignon"), row(LISTED, "oignon"));
 });
+
+const weighed = parseAisles("## Légumes\n- courgette : 300 g\n- tomate : 120 g\n- oignon\n");
+const weigh = (markdown) => groupByAisle(parseList(markdown), weighed)[0].articles;
+const MIXED = "- 2 grosses courgettes · Potage\n- 1,6 kg de courgettes · Gratin\n";
+
+test("pieces and grams become one estimated weight, and each recipe keeps its own wording", () => {
+  const [article, ...others] = weigh(MIXED);
+  assert.equal(others.length, 0);
+  assert.equal(plain(article.total), "≈ 2,2 kg");
+  assert.deepEqual(article.parts.map((p) => plain(p.amount)), ["2", "1,6 kg"]);
+});
+
+test("the weight of a piece is used only for a mix, and only for the piece itself", () => {
+  assert.equal(weigh("- 2 courgettes · A\n- 1 courgette · B\n")[0].total, "3");
+  assert.equal(plain(weigh("- 2 oignons · A\n- 500 g d'oignons · B\n")[0].total), "2 + 500 g");
+  assert.equal(plain(weigh("- 2 boîtes de tomates · A\n- 500 g de boîtes de tomates · B\n")[0].total), "2 + 500 g");
+});
+
+test("an estimated total can be stepped and typed over like any other", () => {
+  let [article] = weigh(MIXED);
+  const up = stepQuantity(parseQuantity(article.total), 1);
+  const markdown = setQuantity(MIXED, article, up);
+  assert.ok(markdown.startsWith(MIXED.trimEnd()));
+  [article] = weigh(markdown);
+  assert.equal(plain(article.total), "≈ 2,3 kg");
+  assert.deepEqual(article.parts.map((p) => plain(p.amount)), ["2", "1,6 kg", "100 g"]);
+  assert.deepEqual(parseQuantity("3", article.total), { amount: 3000, unit: "g" });
+  assert.equal(plain(weigh(setQuantity(MIXED, article, { amount: 1000, unit: "g" }))[0].total), "≈ 1 kg");
+});

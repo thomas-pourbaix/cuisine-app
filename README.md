@@ -18,6 +18,8 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
   Adding an article by hand never repeats one already listed. Its quantity is changed on its line; the difference with
   the recipes is written without a source: `- 1 oignon`, or `- moins 1 oignon`.
 - `rayons.md` sorts articles into aisles: a `##` heading per aisle, in shop order, then one bullet per known word.
+  `- courgette : 300 g` also gives the weight of one piece, used only when recipes mix pieces and grams: the total is
+  then an estimate, "≈ 2,2 kg". Without it both are shown, "2 + 1,6 kg".
   The longest match wins; anything unknown goes to "À ranger".
 - Ticks, chosen quantities and unsaved drafts stay on the device.
 

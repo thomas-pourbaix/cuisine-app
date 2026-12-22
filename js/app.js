@@ -202,7 +202,7 @@ function element(tag, ...children) {
 }
 
 const applyPending = (markdown, changes) =>
-  [...changes].reduce((list, [id, { name, target }]) => setQuantity(list, { id, name }, target), markdown);
+  [...changes].reduce((list, [id, { name, weight, target }]) => setQuantity(list, { id, name, weight }, target), markdown);
 
 // What the shopper sees: the saved list with the changes still on their way.
 const shownList = () => [...removing].reduce(removeArticle, applyPending(savedList, pending));
@@ -235,7 +235,7 @@ async function savePending() {
 
 // Repeated presses make one save, hence one commit.
 function changeQuantity(article, target, delay = 0) {
-  pending.set(article.id, { name: article.name, target });
+  pending.set(article.id, { name: article.name, weight: article.weight, target });
   storePending();
   const redraw = () => { if (currentPath === COURSES) renderCourses(); };
   delay ? setTimeout(redraw, delay) : redraw();
@@ -277,8 +277,7 @@ function quantityControl(article) {
   const more = iconButton("+", `Augmenter ${name}`, step(1));
   less.disabled = !current || current.amount <= 1;
   // "2 + 1,6 kg" has no single number to step: only typing says which one is meant.
-  more.disabled = !current && Boolean(total);
-  const control = element("div", less, field, more);
+  const control = !current && total ? element("div", field) : element("div", less, field, more);
   control.className = "steps";
   return control;
 }

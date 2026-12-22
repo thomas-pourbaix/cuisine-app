@@ -53,24 +53,41 @@ function parseArticle(text) {
   return { name: before || after, amount: sign * Math.max(...found.numbers) * ratio, unit };
 }
 
+// "- courgette : 300 g" also gives the average weight of one piece.
 export function parseAisles(markdown) {
   return markdown.split(/^## /m).slice(1).map((section) => ({
     name: section.split("\n", 1)[0].trim(),
-    words: bullets(section).map(normalize),
+    words: bullets(section).map((line) => {
+      const [name, weight = ""] = line.split(/\s*:\s*/);
+      const { amount, unit } = parseQuantity(weight) ?? {};
+      return { name: normalize(name), weight: unit === "g" ? amount : null };
+    }),
   }));
 }
 
 // The longest known words win: "pomme de terre" before "pomme".
-function findAisle(name, aisles) {
-  let best = { name: UNSORTED, length: 0 };
+function findKnown(name, aisles) {
+  const text = normalize(name);
+  let best = { aisle: UNSORTED, name: "", weight: null };
   for (const aisle of aisles) {
     for (const words of aisle.words) {
-      if (words.length > best.length && ` ${normalize(name)} `.includes(` ${words} `)) {
-        best = { name: aisle.name, length: words.length };
+      if (words.name.length > best.name.length && ` ${text} `.includes(` ${words.name} `)) {
+        best = { aisle: aisle.name, ...words };
       }
     }
   }
-  return best.name;
+  // "boîte de tomates" is sorted with tomatoes but does not weigh one tomato.
+  const isPiece = `${articleId(name)} `.startsWith(`${best.name} `);
+  return { aisle: best.aisle, weight: isPiece ? best.weight : null };
+}
+
+// Pieces and grams of the same article become one estimated weight, when the weight of a piece is known.
+function formatTotal(sums, weight) {
+  const pieces = sums.get("") ?? 0;
+  const grams = sums.get("g") ?? 0;
+  if (!weight || isZero(pieces) || isZero(grams)) return formatSums(sums);
+  const others = [...sums].filter(([unit]) => unit !== "" && unit !== "g");
+  return `≈ ${formatSums(new Map([["g", grams + pieces * weight], ...others]))}`;
 }
 
 // "2 grosses courgettes" and "courgettes" are the same thing to buy; "gros sel" and "petits pois" are not
@@ -102,8 +119,9 @@ export function parseQuantity(text, shown = "") {
     const [unit, ratio] = UNITS[found.unit.toLowerCase()] ?? ["", 1];
     return { amount: found.numbers[0] * ratio, unit, written: found.unit };
   };
-  const typed = read(text);
-  const unit = read(shown)?.written;
+  const exact = (value) => value.replace(/^\s*≈\s*/, "");
+  const typed = read(exact(text));
+  const unit = read(exact(shown))?.written;
   const quantity = typed && !typed.written && unit ? read(`${text} ${unit}`) : typed;
   return quantity && { amount: quantity.amount, unit: quantity.unit };
 }
@@ -135,11 +153,13 @@ export function groupByAisle(items, aisles) {
   }
   const groups = new Map([...aisles.map((aisle) => aisle.name), UNSORTED].map((name) => [name, []]));
   for (const { id, name, sums, unmeasured, sources } of articles.values()) {
-    const total = formatSums(sums);
-    groups.get(findAisle(name, aisles)).push({
+    const { aisle, weight } = findKnown(name, aisles);
+    const total = formatTotal(sums, weight);
+    groups.get(aisle).push({
       // What was asked for is part of the key: a ticked article comes back unticked when more is needed.
       key: `${id}|${total}|${unmeasured}`,
       id,
+      weight,
       name: sums.has("") ? agree(name, sums.get("") > 1) : name,
       total,
       parts: [...sources].map(([label, amounts]) => ({ amount: formatSums(amounts), source: label })),
@@ -162,7 +182,7 @@ export const removeArticle = (markdown, id) => markdown.split("\n").filter((line
 
 // Makes the total of an article the given quantity. Recipe lines are kept: the difference goes to the
 // lines without a source, so each recipe's share stays visible.
-export function setQuantity(markdown, { id, name }, target) {
+export function setQuantity(markdown, { id, name, weight }, target) {
   const lines = markdown.split("\n");
   // Removed meanwhile, from another device: a late change does not bring it back.
   if (!lines.some((line) => idOf(line) === id)) return markdown;
@@ -173,7 +193,10 @@ export function setQuantity(markdown, { id, name }, target) {
     const [{ text, source }] = parseList(line);
     if (!source) return byHand.push(index);
     const { amount, unit } = parseArticle(text);
-    if (amount !== null) addTo(difference, unit, -amount);
+    if (amount === null) return;
+    // A weight asked for, over a recipe counted in pieces: the pieces count for what they weigh.
+    if (target.unit === "g" && unit === "" && weight) addTo(difference, "g", -amount * weight);
+    else addTo(difference, unit, -amount);
   });
   const items = [...difference].filter(([, amount]) => !isZero(amount)).map(([unit, amount]) => {
     const size = Math.abs(amount);
