@@ -78,7 +78,7 @@ const row = (markdown, name) => rows(markdown).find((r) => r[1].toLowerCase().st
 
 test("the total becomes the quantity asked for, and recipe lines are untouched", () => {
   const onion = { id: "oignon", name: "oignons" };
-  const cases = [["7", "7", "2 Potage + 3 Quiche + 2 à la main"], ["4", "4", "2 Potage + 3 Quiche + − 1 à la main"],
+  const cases = [["7", "7", "2 Potage + 3 Quiche + 2 à la main"], ["4", "4", "2 Potage + 3 Quiche + 1 de moins que prévu"],
     ["5", "5", "2 Potage + 3 Quiche"], ["1,5 kg", "1,5 kg", "2 Potage + 3 Quiche + 1,5 kg − 5 à la main"]];
   let markdown = LISTED;
   for (const [typed, total, shares] of cases) {

@@ -110,6 +110,14 @@ function formatSums(sums) {
   }).join(" ");
 }
 
+// Taking less than the recipes ask for reads as a decision, not as a subtraction.
+function describeShare(source, sums) {
+  const amounts = [...sums].filter(([, amount]) => !isZero(amount));
+  if (!amounts.length || amounts.some(([, amount]) => amount > 0)) return { amount: formatSums(sums), source };
+  const less = formatSums(new Map(amounts.map(([unit, amount]) => [unit, -amount])));
+  return { amount: "", source: `${less} de moins que prévu` };
+}
+
 // What is typed in the quantity field: "3", "160 g", "1,5 l". Null when it is anything else.
 // A bare number keeps the unit already shown: "200" typed over "160 g" is 200 g.
 export function parseQuantity(text, shown = "") {
@@ -162,7 +170,7 @@ export function groupByAisle(items, aisles) {
       weight,
       name: sums.has("") ? agree(name, sums.get("") > 1) : name,
       total,
-      parts: [...sources].map(([label, amounts]) => ({ amount: formatSums(amounts), source: label })),
+      parts: [...sources].map(([label, amounts]) => describeShare(label, amounts)),
     });
   }
   return [...groups].filter(([, list]) => list.length).map(([name, list]) => ({ name, articles: list }));
