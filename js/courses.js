@@ -63,6 +63,10 @@ function readItem({ text, source }) {
   return { ...parseArticle(stock ? text.replace(TAKEN_OFF, "") : text), stock };
 }
 
+// "- 2 oignons · Potage (2026-12-23 soir)": put there by a planned meal, so it can follow that meal.
+const MEAL = / \(\d{4}-\d{2}-\d{2} (midi|soir)\)$/;
+export const mealSource = (title, meal) => clean(`${title} (${meal})`);
+
 // "- courgette : 300 g" also gives the average weight of one piece.
 export function parseAisles(markdown) {
   return markdown.split(/^## /m).slice(1).map((section) => ({
@@ -194,7 +198,7 @@ export function groupByAisle(items, aisles) {
     if (amount === null) article[stock ? "have" : "need"] += 1;
     else addTo(stock ? article.had : article.needed, unit, amount);
     if (stock) continue;
-    const label = item.source || BY_HAND;
+    const label = item.source.replace(MEAL, "") || BY_HAND;
     if (!article.sources.has(label)) article.sources.set(label, new Map());
     if (amount !== null) addTo(article.sources.get(label), unit, amount);
   }
@@ -251,6 +255,57 @@ export function restoreArticle(markdown, id, items) {
   if (index === -1) return items.length ? addItems(markdown, items) : markdown;
   const others = (part) => part.filter((line) => idOf(line) !== id);
   return [...lines.slice(0, index), ...items.map(toLine), ...others(lines.slice(index))].join("\n");
+}
+
+export const hasSource = (markdown, source) => parseList(markdown).some((item) => item.source === source);
+
+// The articles whose lines differ between two lists: [{ id, name }].
+export function changedArticles(before, after) {
+  const names = new Map();
+  for (const item of [...parseList(after), ...parseList(before)]) {
+    const { name } = readItem(item);
+    names.set(articleId(name), name);
+  }
+  const lines = (markdown, id) => articleItems(markdown, id).map(toLine).join("\n");
+  return [...names].filter(([id]) => lines(before, id) !== lines(after, id)).map(([id, name]) => ({ id, name }));
+}
+
+// Makes the list follow one planned meal. dishes: [{ source, texts, added }], texts being null when the recipe
+// cannot be read. A dish just added brings all its ingredients. For the others only the lines still there are
+// adjusted: what was removed by hand, or bought and cleared, does not come back.
+export function setMealItems(markdown, meal, dishes) {
+  const lines = markdown.split("\n");
+  const sourceOf = (line) => parseList(line)[0]?.source ?? "";
+  const mine = lines.filter((line) => sourceOf(line).endsWith(` (${meal})`));
+  if (!mine.length && !dishes.some(({ added }) => added)) return markdown;
+  const items = dishes.flatMap(({ source, texts, added }) => {
+    const present = mine.filter((line) => sourceOf(line) === source);
+    if (!present.length && !added) return [];
+    const asked = (texts ?? []).map((text) => ({ text, source }));
+    if (!present.length) return asked;
+    const kept = new Set(present.map(idOf));
+    const known = new Set(asked.map(({ text }) => idOfText(text)));
+    return [...present.filter((line) => !known.has(idOf(line))).flatMap(parseList),
+      ...asked.filter(({ text }) => kept.has(idOfText(text)))];
+  });
+  const rest = lines.filter((line) => !mine.includes(line)).join("\n");
+  const updated = items.length ? addItems(rest, items) : rest;
+  return [...new Set(mine.map(idOf))].reduce(dropVoidReduction, updated);
+}
+
+// "moins 1 oignon" means nothing once no recipe asks for onions any more.
+function dropVoidReduction(markdown, id) {
+  const sums = new Map();
+  let unmeasured = false;
+  for (const item of articleItems(markdown, id)) {
+    const { amount, unit, stock } = readItem(item);
+    if (stock) continue;
+    if (amount === null) unmeasured = true;
+    else addTo(sums, unit, amount);
+  }
+  if (unmeasured || [...sums.values()].some((amount) => amount > 0.001)) return markdown;
+  const isReduction = ({ text, source }) => !source && TAKEN_OFF.test(text);
+  return markdown.split("\n").filter((line) => !(idOf(line) === id && parseList(line).some(isReduction))).join("\n");
 }
 
 // "2 oignons", "250 g de lentilles", "160 g d'huile".

@@ -26,6 +26,7 @@
 
   <section id="list" hidden>
     <h1>Cuisine</h1>
+    <a class="card" href="#menus">Menus de la semaine</a>
     <a class="card" href="#courses">Liste de courses</a>
     <h2>Recettes</h2>
     <ul id="recipes"></ul>
@@ -55,6 +56,17 @@
       <button>Enregistrer la note</button>
       <p id="note-status" role="status" hidden></p>
     </form>
+  </section>
+
+  <section id="menus" hidden>
+    <div class="bar">
+      <a class="back" href="#">‹ Recettes</a>
+      <button type="button" class="undo" hidden>Annuler</button>
+    </div>
+    <h1>Menus de la semaine</h1>
+    <div id="days"></div>
+    <p id="menus-status" role="status" hidden></p>
+    <a class="card" href="#courses">Liste de courses ›</a>
   </section>
 
   <section id="courses" hidden>

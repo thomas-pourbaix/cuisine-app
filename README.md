@@ -17,6 +17,10 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
   One ingredient is one line, with or without a quantity; a count and a weight are shown side by side.
   Adding an article by hand never repeats one already listed. Its quantity is changed on its line; the difference with
   the recipes is written without a source: `- 1 oignon`, or `- moins 1 oignon`.
+- A meal plan lives in `menus.md`: seven days from today, lunch and dinner, one `## 2026-12-23 soir (4 personnes)` section
+  per meal and one bullet per dish, a recipe or free text. The shopping list follows it: ingredients carry their meal,
+  `- 2 oignons · Recipe (2026-12-23 soir)`. Resizing a meal only adjusts the lines still listed, so what was removed or
+  already bought does not come back.
 - Before leaving, an inventory asks what is already at home: ticked for enough, or the quantity held, less or
   more than needed. It is
   written as `- moins 2 oignons · en stock`, in one commit. The list then shows what is left to buy; articles fully in

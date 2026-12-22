@@ -1,10 +1,11 @@
 import { marked } from "../vendor/marked.js";
 import DOMPurify from "../vendor/purify.js";
 import {
-  addItems, articleItems, EMPTY_LIST, formatStock, groupByAisle, hasArticle, idOfText, isEnough, parseAisles, parseList,
-  parseQuantity, restoreArticle, setQuantity, setStock, stepQuantity, stockOf,
+  addItems, articleItems, changedArticles, EMPTY_LIST, formatStock, groupByAisle, hasArticle, hasSource, idOfText, isEnough,
+  mealSource, parseAisles, parseList, parseQuantity, restoreArticle, setMealItems, setQuantity, setStock, stepQuantity, stockOf,
 } from "./courses.js";
-import { addNote, AISLES, LIST, listRecipes, readOptional, readRecipe, updateList } from "./github.js";
+import { addNote, AISLES, LIST, listRecipes, MENUS, readOptional, readRecipe, updateList, updateMenus } from "./github.js";
+import { dayName, mealName, nextDays, readMeal, setMeal, SLOTS } from "./menus.js";
 import { localDate, recipeTitle, splitFrontMatter } from "./recipe.js";
 import { formatNumber, recipeServings, roundedQuantity, scaleLine, scaleQuantity, shoppingLine } from "./scale.js";
 
@@ -12,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 const TOKEN = "cuisine:token";
 const CHECKABLE = ["Ingrédients", "Déroulé"];
 const COURSES = "courses";
+const PLAN = "menus";
 let currentPath = null;
 let currentTitle = "";
 let currentFactor = 1;
@@ -31,6 +33,16 @@ let takingStock = false;
 // What Cmd+Z undoes, latest last: { undo, scope, list }. Kept until the page is closed, for changes to the list only.
 let history = [];
 let replaying = false;
+// Recipes by path, for the plan: { title, servings, ingredients }.
+let recipes = new Map();
+let savedMenus = "";
+// Meals changed on screen and not saved yet, by "2026-12-23 soir". Kept on the device like the list's changes.
+const MEALS = "cuisine:menus";
+const pendingMeals = new Map(JSON.parse(localStorage.getItem(MEALS) ?? "[]"));
+// The page says that a change could not be saved: any other message outlives the save.
+let mealsUnsaved = false;
+// The meal a dish is being added to.
+let openMeal = null;
 let saveTimer;
 let writes = Promise.resolve();
 
@@ -40,7 +52,7 @@ const scaleKey = (path) => `cuisine:scale:${path}`;
 const draftKey = (path) => `cuisine:draft:${path}`;
 
 function show(section) {
-  for (const id of ["setup", "list", "recipe", "courses"]) $(id).hidden = id !== section;
+  for (const id of ["setup", "list", "recipe", "courses", "menus"]) $(id).hidden = id !== section;
   setHistory(history);
 }
 
@@ -160,8 +172,31 @@ function makeScalable(path, servings) {
   heading.after(control);
 }
 
+const toHtml = (markdown) => DOMPurify.sanitize(marked.parse(splitFrontMatter(markdown).body));
+
+// The same lines as the ones ticked on the recipe page.
+function readIngredients(markdown) {
+  const page = document.createElement("template");
+  page.innerHTML = toHtml(markdown);
+  const heading = [...page.content.querySelectorAll("h2")].find((h) => h.textContent.trim() === "Ingrédients");
+  const lines = [];
+  for (let el = heading?.nextElementSibling; el && el.tagName !== "H2"; el = el.nextElementSibling) {
+    lines.push(...[...el.querySelectorAll("li")].map((item) => item.textContent.trim()));
+  }
+  return lines;
+}
+
+async function loadRecipes() {
+  const paths = await listRecipes(token());
+  const read = await Promise.all(paths.map(async (path) => {
+    const { markdown } = await readRecipe(token(), path);
+    return [path, { title: recipeTitle(markdown, path), servings: recipeServings(markdown), ingredients: readIngredients(markdown) }];
+  }));
+  recipes = new Map(read.sort(([, a], [, b]) => a.title.localeCompare(b.title, "fr")));
+}
+
 function render(path, markdown) {
-  $("content").innerHTML = DOMPurify.sanitize(marked.parse(splitFrontMatter(markdown).body));
+  $("content").innerHTML = toHtml(markdown);
   for (const table of $("content").querySelectorAll("table")) {
     const wrapper = document.createElement("div");
     wrapper.className = "table";
@@ -181,14 +216,9 @@ function render(path, markdown) {
 }
 
 async function openList() {
-  const paths = await listRecipes(token());
-  const recipes = await Promise.all(paths.map(async (path) => {
-    const { markdown } = await readRecipe(token(), path);
-    return { path, title: recipeTitle(markdown, path) };
-  }));
+  await loadRecipes();
   if (currentPath !== null) return;
-  recipes.sort((a, b) => a.title.localeCompare(b.title, "fr"));
-  $("recipes").replaceChildren(...recipes.map(({ path, title }) => {
+  $("recipes").replaceChildren(...[...recipes].map(([path, { title }]) => {
     const link = document.createElement("a");
     link.href = `#${encodeURIComponent(path)}`;
     link.textContent = title;
@@ -220,6 +250,7 @@ function element(tag, ...children) {
 }
 
 function applyChange(markdown, change) {
+  if (change.dishes) return setMealItems(markdown, change.meal, change.dishes);
   if (change.items) return restoreArticle(markdown, change.id, change.items);
   return change.target ? setQuantity(markdown, change, change.target) : setStock(markdown, change, change.have);
 }
@@ -238,7 +269,8 @@ function addPending(change) {
   // The whole article is given: whatever was waiting for it no longer counts.
   if (change.items) pending = pending.filter(({ id }) => id !== change.id);
   const last = pending.findLast(({ id }) => id === change.id);
-  const replaced = last && !last.items && Boolean(last.target) === Boolean(change.target);
+  // Changes to a meal build on each other: all are kept, in order.
+  const replaced = last && !last.items && !last.dishes && Boolean(last.target) === Boolean(change.target);
   pending = replaced ? pending.map((other) => (other === last ? change : other)) : [...pending, change];
   storePending();
 }
@@ -261,7 +293,7 @@ function record(entry) {
 }
 
 // To call before the change: remembers these articles as they are in the given list.
-function listEntry(articles, markdown = shownList()) {
+function listEntry(articles, markdown = shownList(), label = "") {
   const before = articles.map(({ id, name }) => ({ id, name, items: articleItems(markdown, id) }));
   return {
     list: true,
@@ -270,7 +302,8 @@ function listEntry(articles, markdown = shownList()) {
       saveSoon();
       const names = before.length > 3 ? `${before.length} articles` : before.map(({ name }) => name).join(", ");
       if (currentPath === COURSES) renderCourses();
-      say($(currentPath === COURSES ? "courses-status" : "shop-status"), `Annulé (${names}).`);
+      const status = { [COURSES]: "courses-status", [PLAN]: "menus-status" }[currentPath] ?? "shop-status";
+      say($(status), `Annulé (${label || names}).`);
     },
   };
 }
@@ -300,15 +333,41 @@ function write(change, message) {
   return result;
 }
 
+const applyMeals = (markdown, meals) => [...meals].reduce((plan, [key, meal]) => setMeal(plan, key, meal), markdown);
+
+const storeMeals = () => localStorage.setItem(MEALS, JSON.stringify([...pendingMeals]));
+
+async function saveMeals() {
+  if (!pendingMeals.size) return;
+  const batch = new Map(pendingMeals);
+  const result = writes.then(async () => {
+    savedMenus = await updateMenus(token(), (markdown) => applyMeals(markdown, batch), [...batch.keys()].map(mealName).join(" ; "));
+  });
+  writes = result.catch(() => {});
+  await result;
+  for (const [key, meal] of batch) if (pendingMeals.get(key) === meal) pendingMeals.delete(key);
+  storeMeals();
+}
+
 async function savePending() {
   clearTimeout(saveTimer);
-  if (!pending.length || !token()) return;
+  if (!token()) return;
+  const results = await Promise.allSettled([saveMeals(), saveList()]);
+  if (currentPath !== PLAN) return;
+  const failed = results.find(({ status }) => status === "rejected");
+  if (failed) say($("menus-status"), `Changement gardé sur cet appareil, pas encore enregistré. ${explain(failed.reason)}`);
+  else if (mealsUnsaved) say($("menus-status"), "");
+  mealsUnsaved = Boolean(failed);
+}
+
+async function saveList() {
+  if (!pending.length) return;
   const batch = pending;
   const names = (kept) => [...new Set(batch.filter(kept).map(({ name }) => name))].join(", ");
   const [changed, removed, restored] = [names(({ target }) => target), names(({ items }) => items && !items.length),
     names(({ items }) => items?.length)];
   const message = [changed && `quantité modifiée (${changed})`, removed && `retiré (${removed})`,
-    restored && `annulation (${restored})`, batch.some(({ target, items }) => !target && !items) && "inventaire"];
+    restored && `annulation (${restored})`, batch.some(({ dishes }) => dishes) && "menus", batch.some(({ target, items, dishes }) => !target && !items && !dishes) && "inventaire"];
   try {
     await write((markdown) => applyPending(markdown, batch), message.filter(Boolean).join(", "));
     pending = pending.filter((change) => !batch.includes(change));
@@ -318,6 +377,7 @@ async function savePending() {
     if (currentPath === COURSES) say($("courses-status"), "");
   } catch (error) {
     if (currentPath === COURSES) say($("courses-status"), `Changement gardé sur cet appareil, pas encore enregistré. ${explain(error)}`);
+    throw error;
   }
 }
 
@@ -531,6 +591,173 @@ async function openCourses() {
   scrollTo(0, 0);
 }
 
+const shownMeal = (key) => pendingMeals.get(key) ?? readMeal(savedMenus, key);
+
+// What a meal asks to buy. People drive every recipe that says how many it serves; the others keep their multiplier.
+function mealDishes(key, { people, dishes }, before) {
+  return dishes.filter(({ path }) => path).map(({ title, path, factor }) => {
+    const recipe = recipes.get(path);
+    const scale = recipe?.servings && people ? people / recipe.servings : factor;
+    return {
+      source: mealSource(title, key),
+      texts: recipe ? recipe.ingredients.map((text) => shoppingLine(text, scale)) : null,
+      added: !before.dishes.some((dish) => dish.path === path),
+    };
+  });
+}
+
+function storeMeal(key, meal) {
+  pendingMeals.set(key, meal);
+  storeMeals();
+}
+
+// The plan and the shopping list change together, and are undone together.
+function changeMeal(key, next) {
+  const before = shownMeal(key);
+  const list = shownList();
+  const change = { id: `menus ${key}`, name: mealName(key), meal: key, dishes: mealDishes(key, next, before) };
+  const entry = listEntry(changedArticles(list, applyChange(list, change)), list, mealName(key));
+  addPending(change);
+  storeMeal(key, next);
+  const undoList = entry.undo;
+  entry.undo = () => {
+    storeMeal(key, before);
+    undoList();
+    if (currentPath === PLAN) renderMenus();
+  };
+  record(entry);
+  say($("menus-status"), "");
+  // Resizing a meal whose ingredients were bought or removed adds nothing: better said than guessed.
+  const resized = change.dishes.length > 0 && change.dishes.every(({ added }) => !added) && next.dishes.length === before.dishes.length;
+  if (resized && !change.dishes.some(({ source }) => hasSource(list, source))) {
+    say($("menus-status"), "Les ingrédients de ce repas ne sont plus dans la liste de courses : elle n'a pas changé.");
+  }
+  renderMenus();
+  saveSoon();
+}
+
+// A meal is read again from the file each time: dishes are told apart by what they are, not by reference.
+const sameDish = (one, other) => one.title === other.title && one.path === other.path;
+
+function addDish(key, dish) {
+  const meal = shownMeal(key);
+  openMeal = null;
+  if (meal.dishes.some((other) => sameDish(other, dish))) return renderMenus();
+  const people = meal.people ?? recipes.get(dish.path)?.servings ?? null;
+  changeMeal(key, { people, dishes: [...meal.dishes, dish] });
+}
+
+function removeDish(key, dish) {
+  const meal = shownMeal(key);
+  changeMeal(key, { ...meal, dishes: meal.dishes.filter((other) => !sameDish(other, dish)) });
+  say($("menus-status"), `« ${dish.title} » retiré.`);
+}
+
+function stepper(text, value, step, labels, onChange) {
+  const less = iconButton("−", labels[0], () => onChange(value - step));
+  const more = iconButton("+", labels[1], () => onChange(value + step));
+  less.disabled = value <= step;
+  const control = element("div", less, element("output", text), more);
+  control.className = "steps";
+  return control;
+}
+
+function dishLine(key, dish) {
+  const { title, path, factor } = dish;
+  const recipe = recipes.get(path);
+  const name = element(path ? "a" : "span", title);
+  if (path) {
+    name.href = `#${encodeURIComponent(path)}`;
+    // The recipe opens at the quantities of this meal.
+    name.addEventListener("click", () => {
+      const value = recipe?.servings ? shownMeal(key).people : factor;
+      if (value) localStorage.setItem(scaleKey(path), value);
+    });
+  }
+  const bin = iconButton($("bin").content.cloneNode(true), `Retirer ${title}, ${mealName(key)}`, () => removeDish(key, dish));
+  bin.className = "bin";
+  const line = element("li", name);
+  if (recipe && !recipe.servings) {
+    const meal = shownMeal(key);
+    line.append(stepper(`× ${formatNumber(factor, 1)}`, factor, 0.5, [`Diminuer ${title}, ${mealName(key)}`, `Augmenter ${title}, ${mealName(key)}`],
+      (next) => changeMeal(key, { ...meal, dishes: meal.dishes.map((other) => (sameDish(other, dish) ? { ...dish, factor: next } : other)) })));
+  }
+  line.append(bin);
+  return line;
+}
+
+function dishForm(key) {
+  const choice = document.createElement("select");
+  choice.setAttribute("aria-label", "Choisir une recette");
+  choice.append(new Option("Choisir une recette…", ""), ...[...recipes].map(([path, { title }]) => new Option(title, path)));
+  choice.addEventListener("change", () => addDish(key, { title: recipes.get(choice.value).title, path: choice.value, factor: 1 }));
+  const other = document.createElement("input");
+  other.type = "text";
+  other.autocomplete = "off";
+  other.placeholder = "ou écrire : restes, resto…";
+  other.setAttribute("aria-label", "Autre repas");
+  const form = element("form", choice, other, element("button", "Ajouter"));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const title = other.value.replace(/\s+/g, " ").trim();
+    if (title) addDish(key, { title });
+  });
+  return form;
+}
+
+function mealBlock(key) {
+  const [, slot] = key.split(" ");
+  const meal = shownMeal(key);
+  const head = element("div", element("strong", slot === "midi" ? "Midi" : "Soir"));
+  head.className = "meal-head";
+  const { people } = meal;
+  const servings = meal.dishes.map(({ path }) => recipes.get(path)?.servings).find(Boolean);
+  if (servings) {
+    head.append(stepper(`${people ?? servings} pers.`, people ?? servings, 1, [`Moins de personnes, ${mealName(key)}`, `Plus de personnes, ${mealName(key)}`],
+      (next) => changeMeal(key, { ...meal, people: next })));
+  }
+  // Next to the people stepper a second "+" would be pressed by mistake: a filled meal gets it below, in words.
+  const filled = meal.dishes.length > 0;
+  const add = iconButton(filled ? "+ un plat" : "+", `Ajouter un plat, ${mealName(key)}`, () => {
+    openMeal = openMeal === key ? null : key;
+    renderMenus();
+    if (openMeal) $("days").querySelector("select").focus();
+  });
+  add.className = filled ? "add more" : "add";
+  add.setAttribute("aria-expanded", String(openMeal === key));
+  if (!filled) head.append(add);
+  const block = element("div", head);
+  block.className = "meal";
+  if (filled) block.append(element("ul", ...meal.dishes.map((dish) => dishLine(key, dish))), add);
+  if (openMeal === key) block.append(dishForm(key));
+  return block;
+}
+
+function renderMenus() {
+  const focused = document.activeElement?.closest?.("#days") ? document.activeElement.getAttribute("aria-label") : null;
+  $("days").replaceChildren(...nextDays(localDate(), 7).flatMap((day, index) => {
+    const name = dayName(day);
+    return [element("h2", index ? name[0].toUpperCase() + name.slice(1) : `Aujourd'hui, ${name}`), ...SLOTS.map((slot) => mealBlock(`${day} ${slot}`))];
+  }));
+  if (focused) [...$("days").querySelectorAll("button")].find((el) => el.getAttribute("aria-label") === focused)?.focus();
+}
+
+async function openMenus() {
+  // A change being saved must be in the files that are read.
+  await writes;
+  const [plan, list] = await Promise.all([readOptional(token(), MENUS), readOptional(token(), LIST), loadRecipes()]);
+  if (currentPath !== PLAN) return;
+  savedMenus = plan?.markdown ?? "";
+  savedList = list?.markdown ?? "";
+  openMeal = null;
+  say($("menus-status"), "");
+  renderMenus();
+  savePending();
+  document.title = "Menus";
+  show("menus");
+  scrollTo(0, 0);
+}
+
 async function openRecipe(path) {
   const { markdown } = await readRecipe(token(), path);
   if (currentPath !== path) return;
@@ -555,7 +782,7 @@ async function route() {
   say($("status"), "Chargement…");
   const path = currentPath;
   try {
-    await (path === COURSES ? openCourses() : path ? openRecipe(path) : openList());
+    await (path === COURSES ? openCourses() : path === PLAN ? openMenus() : path ? openRecipe(path) : openList());
     if (currentPath === path) say($("status"), "");
   } catch (error) {
     if (currentPath !== path) return;

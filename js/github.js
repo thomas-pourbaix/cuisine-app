@@ -46,7 +46,7 @@ async function updateFile(token, path, change, message, read = readRecipe) {
   for (let attempt = 1; ; attempt++) {
     const file = await read(token, path);
     const updated = change(file?.markdown ?? "");
-    if (updated === file?.markdown) return updated;
+    if (updated === (file?.markdown ?? "")) return updated;
     try {
       await request(token, path, {
         method: "PUT",
@@ -66,7 +66,12 @@ export function addNote(token, path, date, text) {
 
 export const LIST = "courses.md";
 export const AISLES = "rayons.md";
+export const MENUS = "menus.md";
 
 export function updateList(token, change, message) {
   return updateFile(token, LIST, change, `courses : ${message}`, readOptional);
+}
+
+export function updateMenus(token, change, message) {
+  return updateFile(token, MENUS, change, `menus : ${message}`, readOptional);
 }
