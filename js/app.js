@@ -1,8 +1,8 @@
 import { marked } from "../vendor/marked.js";
 import DOMPurify from "../vendor/purify.js";
 import {
-  addItems, articleItems, EMPTY_LIST, formatAmount, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity,
-  removeArticle, setQuantity, stepQuantity,
+  addItems, articleItems, EMPTY_LIST, formatStock, groupByAisle, hasArticle, idOfText, isEnough, parseAisles, parseList,
+  parseQuantity, removeArticle, setQuantity, setStock, stepQuantity, stockOf,
 } from "./courses.js";
 import { addNote, AISLES, LIST, listRecipes, readOptional, readRecipe, updateList } from "./github.js";
 import { localDate, recipeTitle, splitFrontMatter } from "./recipe.js";
@@ -18,10 +18,16 @@ let currentFactor = 1;
 let ingredients = [];
 let aisles = [];
 let savedList = "";
-// Quantities changed on screen and not saved yet, by article. Kept on the device: a closed tab or a shop
-// without network loses nothing, they are sent the next time the list is opened.
+// Quantities (target) and stock (have) changed on screen and not saved yet, in the order they were made. Kept on
+// the device: a closed tab or a shop without network loses nothing, they are sent the next time the list is opened.
 const PENDING = "cuisine:pending";
-const pending = new Map(JSON.parse(localStorage.getItem(PENDING) ?? "[]"));
+// Pairs come from the previous version of the page.
+let pending = JSON.parse(localStorage.getItem(PENDING) ?? "[]")
+  .map((change) => (Array.isArray(change) ? { id: change[0], ...change[1] } : change));
+// The inventory being taken, by article: { name, have }. Applied only once it is finished.
+const INVENTORY = "cuisine:inventory";
+const inventory = new Map(JSON.parse(localStorage.getItem(INVENTORY) ?? "[]"));
+let takingStock = false;
 const removing = new Set();
 let saveTimer;
 let writes = Promise.resolve();
@@ -202,12 +208,30 @@ function element(tag, ...children) {
 }
 
 const applyPending = (markdown, changes) =>
-  [...changes].reduce((list, [id, { name, weight, target }]) => setQuantity(list, { id, name, weight }, target), markdown);
+  changes.reduce((list, change) =>
+    (change.target ? setQuantity(list, change, change.target) : setStock(list, change, change.have)), markdown);
 
 // What the shopper sees: the saved list with the changes still on their way.
 const shownList = () => [...removing].reduce(removeArticle, applyPending(savedList, pending));
 
-const storePending = () => localStorage.setItem(PENDING, JSON.stringify([...pending]));
+const storePending = () => localStorage.setItem(PENDING, JSON.stringify(pending));
+
+const storeInventory = () => localStorage.setItem(INVENTORY, JSON.stringify([...inventory]));
+
+// A quantity to buy depends on the stock known at that time: only the article's latest change can be replaced.
+function addPending(change) {
+  const last = pending.findLast(({ id }) => id === change.id);
+  const replaced = last && Boolean(last.target) === Boolean(change.target);
+  pending = replaced ? pending.map((other) => (other === last ? change : other)) : [...pending, change];
+  storePending();
+}
+
+function forget(id) {
+  pending = pending.filter((change) => change.id !== id);
+  storePending();
+  inventory.delete(id);
+  storeInventory();
+}
 
 // One write at a time, in the order they were asked for.
 function write(change, message) {
@@ -218,26 +242,26 @@ function write(change, message) {
 
 async function savePending() {
   clearTimeout(saveTimer);
-  if (!pending.size || !token()) return;
-  const batch = new Map(pending);
-  const names = [...batch.values()].map(({ name }) => name).join(", ");
+  if (!pending.length || !token()) return;
+  const batch = pending;
+  const names = [...new Set(batch.filter(({ target }) => target).map(({ name }) => name))].join(", ");
+  const message = [names && `quantité modifiée (${names})`, batch.some(({ target }) => !target) && "inventaire"];
   try {
-    await write((markdown) => applyPending(markdown, batch), `quantité modifiée (${names})`);
-    for (const [id, change] of batch) if (pending.get(id) === change) pending.delete(id);
+    await write((markdown) => applyPending(markdown, batch), message.filter(Boolean).join(", "));
+    pending = pending.filter((change) => !batch.includes(change));
     storePending();
-    // Never redraw under a field being typed in.
-    if (currentPath === COURSES && !document.activeElement?.matches("#aisles input[type=text]")) renderCourses();
+    // Never redraw under a field being typed in, nor an inventory being taken.
+    if (currentPath === COURSES && !takingStock && !document.activeElement?.matches("#aisles input[type=text]")) renderCourses();
     if (currentPath === COURSES) say($("courses-status"), "");
   } catch (error) {
-    if (currentPath === COURSES) say($("courses-status"), `Quantité gardée sur cet appareil, pas encore enregistrée. ${explain(error)}`);
+    if (currentPath === COURSES) say($("courses-status"), `Changement gardé sur cet appareil, pas encore enregistré. ${explain(error)}`);
   }
 }
 
 // Repeated presses make one save, hence one commit.
 function changeQuantity(article, target, delay = 0) {
-  pending.set(article.id, { name: article.name, weight: article.weight, target });
-  storePending();
-  const redraw = () => { if (currentPath === COURSES) renderCourses(); };
+  addPending({ id: article.id, name: article.name, weight: article.weight, target });
+  const redraw = () => { if (currentPath === COURSES && !takingStock) renderCourses(); };
   delay ? setTimeout(redraw, delay) : redraw();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(savePending, 1200);
@@ -284,8 +308,7 @@ function quantityControl(article) {
 
 async function removeFromList({ id, name }) {
   const items = articleItems(shownList(), id);
-  pending.delete(id);
-  storePending();
+  forget(id);
   removing.add(id);
   renderCourses();
   try {
@@ -305,9 +328,93 @@ async function removeFromList({ id, name }) {
   }
 }
 
+const listArticles = () => groupByAisle(parseList(shownList()), aisles);
+
+// Also clears what was said about it: it is asked for again in full.
+function putBack({ id, name }) {
+  addPending({ id, name, have: null });
+  renderCourses();
+  savePending();
+}
+
+function renderStock(articles) {
+  $("stock").hidden = !articles.length;
+  $("stock-title").textContent = `Déjà en stock (${articles.length})`;
+  $("stock-items").replaceChildren(...articles.map((article) => {
+    const { name, needTotal } = article;
+    const back = iconButton("Remettre", `Remettre ${name} dans la liste`, () => putBack(article));
+    return element("li", element("span", needTotal ? `${name} : ${needTotal}` : name), back);
+  }));
+}
+
+function inventoryLine({ id, name, weight, need, needTotal, have }) {
+  const measured = need.amounts.length > 0;
+  let current = inventory.has(id) ? inventory.get(id).have : have;
+  const field = document.createElement("input");
+  const box = checkbox(false, (on) => keep(on ? need : null));
+  const draw = () => {
+    box.checked = Boolean(current) && isEnough(need, current, weight);
+    field.hidden = !measured || box.checked;
+    field.value = current && !box.checked ? formatStock(current) : "";
+    field.removeAttribute("aria-invalid");
+  };
+  const keep = (next) => {
+    current = next;
+    inventory.set(id, { name, have: next });
+    storeInventory();
+    say($("courses-status"), "");
+    draw();
+  };
+  field.type = "text";
+  field.autocomplete = "off";
+  field.enterKeyHint = "done";
+  field.placeholder = "j'en ai…";
+  field.setAttribute("aria-label", `Quantité de ${name} en stock`);
+  field.addEventListener("keydown", (event) => { if (event.key === "Enter") field.blur(); });
+  field.addEventListener("change", () => {
+    const typed = parseQuantity(field.value, needTotal);
+    if (!field.value.trim() || typed?.amount === 0) return keep(null);
+    const next = typed && stockOf({ need, weight }, typed);
+    if (next) return keep(next);
+    // Left as typed, and "Terminé" waits for it: nothing is dropped silently.
+    field.setAttribute("aria-invalid", "true");
+    say($("courses-status"), `« ${field.value} » : écris une quantité comparable à ${needTotal}, ou coche.`);
+  });
+  draw();
+  const label = element("span", element("strong", name));
+  if (needTotal) label.append(element("small", `il en faut ${needTotal}`));
+  return element("li", element("label", box, label), field);
+}
+
+function renderInventory() {
+  $("inventory-aisles").replaceChildren(...listArticles().flatMap(({ name, articles }) => {
+    const list = element("ul", ...articles.map(inventoryLine));
+    list.className = "articles";
+    return [element("h2", name), list];
+  }));
+}
+
+function showInventory(on) {
+  takingStock = on;
+  $("inventory").hidden = !on;
+  $("shopping").hidden = on;
+  say($("courses-status"), "");
+  on ? renderInventory() : renderCourses();
+  scrollTo(0, 0);
+}
+
+function closeInventory() {
+  inventory.clear();
+  storeInventory();
+  showInventory(false);
+}
+
 function renderCourses() {
   const focused = document.activeElement?.closest?.("#aisles") ? document.activeElement.getAttribute("aria-label") : null;
-  const groups = groupByAisle(parseList(shownList()), aisles);
+  const all = listArticles();
+  const groups = all.map(({ name, articles }) => ({ name, articles: articles.filter(({ inStock }) => !inStock) }))
+    .filter(({ articles }) => articles.length);
+  renderStock(all.flatMap(({ articles }) => articles.filter(({ inStock }) => inStock)));
   const checked = new Set(JSON.parse(localStorage.getItem(checksKey(LIST)) ?? "[]"));
   $("aisles").replaceChildren(...groups.flatMap(({ name: aisle, articles }) => {
     const lines = articles.map((article) => {
@@ -334,7 +441,9 @@ function renderCourses() {
   // The button just pressed was redrawn: keyboard and screen reader users stay on it.
   if (focused) [...$("aisles").querySelectorAll("button, input")].find((el) => el.getAttribute("aria-label") === focused)?.focus();
   $("courses-empty").hidden = groups.length > 0;
-  $("clear").hidden = groups.length === 0;
+  $("courses-empty").textContent = all.length ? "Plus rien à acheter : tout est en stock." : "La liste est vide.";
+  $("clear").hidden = $("inventory-start").hidden = all.length === 0;
+  $("inventory-start").textContent = inventory.size ? "Reprendre l'inventaire" : "Faire l'inventaire";
 }
 
 async function openCourses() {
@@ -342,8 +451,7 @@ async function openCourses() {
   if (currentPath !== COURSES) return;
   aisles = parseAisles(known?.markdown ?? "");
   savedList = list?.markdown ?? "";
-  renderCourses();
-  say($("courses-status"), "");
+  showInventory(false);
   savePending();
   document.title = "Liste de courses";
   show("courses");
@@ -460,6 +568,12 @@ $("article-form").addEventListener("submit", (event) => {
   const text = $("article").value.trim();
   if (!text) return;
   // Adds a kind of article, never a second line: quantities are changed on the line itself.
+  const stocked = listArticles().flatMap(({ articles }) => articles).find(({ id, inStock }) => inStock && id === idOfText(text));
+  if (stocked) {
+    $("article").value = "";
+    putBack(stocked);
+    return;
+  }
   let known = false;
   const add = (markdown) => {
     known = hasArticle(markdown, text);
@@ -475,10 +589,24 @@ $("clear").addEventListener("click", () => {
   if (!confirm("Vider toute la liste de courses ?")) return;
   changeList($("clear"), () => EMPTY_LIST, "liste vidée", () => {
     localStorage.removeItem(checksKey(LIST));
-    pending.clear();
+    pending = [];
     storePending();
+    inventory.clear();
+    storeInventory();
   });
 });
+
+$("inventory-start").addEventListener("click", () => showInventory(true));
+
+$("inventory-done").addEventListener("click", () => {
+  const unread = $("inventory").querySelector("[aria-invalid]");
+  if (unread) return unread.focus();
+  for (const [id, { name, have }] of inventory) addPending({ id, name, have });
+  closeInventory();
+  savePending();
+});
+
+$("inventory-cancel").addEventListener("click", closeInventory);
 
 // The draft survives a closed tab or a failed save.
 $("note").addEventListener("input", () => localStorage.setItem(draftKey(currentPath), $("note").value));

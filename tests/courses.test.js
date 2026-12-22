@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addItems, articleItems, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity, removeArticle, setQuantity, stepQuantity,
+  addItems, articleItems, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity, removeArticle, setQuantity,
+  setStock, stepQuantity, stockOf,
 } from "../js/courses.js";
 import { shoppingLine } from "../js/scale.js";
 
@@ -151,4 +152,64 @@ test("an estimated total can be stepped and typed over like any other", () => {
   assert.deepEqual(article.parts.map((p) => plain(p.amount)), ["2", "1,6 kg", "100 g"]);
   assert.deepEqual(parseQuantity("3", article.total), { amount: 3000, unit: "g" });
   assert.equal(plain(weigh(setQuantity(MIXED, article, { amount: 1000, unit: "g" }))[0].total), "≈ 1 kg");
+});
+
+const all = (markdown, known = aisles) => groupByAisle(parseList(markdown), known).flatMap(({ articles }) => articles);
+const find = (markdown, id, known) => all(markdown, known).find((article) => article.id === id);
+const have = (markdown, id, typed, known) => {
+  const article = find(markdown, id, known);
+  return setStock(markdown, article, typed ? stockOf(article, parseQuantity(typed, article.needTotal)) : article.need);
+};
+const left = (markdown, id, known) => { const a = find(markdown, id, known); return a.inStock ? "en stock" : plain(a.total); };
+
+test("an article held in sufficient quantity is in stock, whatever its wording", () => {
+  for (const text of ["2 oignons", "Lessive", "1583 g de farine", "1 ½ chou", "0,75 l d'huile", "Chèvres 2 buchettes",
+    "150 g de chocolat noir (65 % minimum)", "2 poignées de feuilles de céleri", "Oeufs * 24", "0,333 kg de riz"]) {
+    const markdown = `- ${text} · Potage\n`;
+    const [{ id }] = all(markdown);
+    const stocked = have(markdown, id);
+    assert.equal(all(stocked).length, 1, text);
+    assert.equal(left(stocked, id), "en stock", text);
+    assert.equal(setStock(stocked, { id }, null).trim(), markdown.trim(), text);
+  }
+});
+
+test("a part in stock leaves the rest to buy, and says so", () => {
+  const markdown = have("- 250 g de lentilles · Potage\n", "lentille", "100");
+  const article = find(markdown, "lentille");
+  assert.equal(plain(article.total), "150 g");
+  assert.deepEqual(article.parts.map((p) => plain(`${p.amount} ${p.source}`).trim()), ["250 g Potage", "100 g en stock"]);
+  assert.equal(left(have(markdown, "lentille", "200 g"), "lentille"), "50 g");
+  assert.equal(left(have(markdown, "lentille", "1 kg"), "lentille"), "en stock");
+});
+
+test("a recipe added after the inventory shows only what it adds", () => {
+  const add = (markdown, text) => addItems(markdown, [{ text, source: "Quiche" }]);
+  assert.equal(left(add(have("- 2 oignons · Potage\n", "oignon"), "3 oignons"), "oignon"), "3");
+  assert.equal(left(add(have("- sel · Potage\n", "sel"), "5 g de sel"), "sel"), "5 g");
+  assert.equal(left(add(have("- sel · Potage\n", "sel"), "sel"), "sel"), "");
+  assert.equal(left(add(have("- 2 oignons · Potage\n", "oignon", "6"), "3 oignons"), "oignon"), "en stock");
+});
+
+test("a quantity to buy changed after the inventory keeps the stock", () => {
+  const markdown = have(LISTED, "oignon", "2");
+  const changed = setQuantity(markdown, find(markdown, "oignon"), { amount: 4, unit: "" });
+  assert.deepEqual([left(markdown, "oignon"), left(changed, "oignon"), find(changed, "oignon").haveTotal], ["3", "4", "2"]);
+});
+
+test("pieces and grams in stock are compared only when the weight of a piece is known", () => {
+  assert.equal(left(have(MIXED, "courgette", "500 g", weighed), "courgette", weighed), "≈ 1,7 kg");
+  assert.equal(left(have(MIXED, "courgette", "2,2 kg", weighed), "courgette", weighed), "en stock");
+  assert.equal(left(have("- 2 courgettes · A\n", "courgette", "300 g", weighed), "courgette", weighed), "≈ 300 g");
+  const mixed = "- 2 oignons · A\n- 500 g d'oignons · B\n";
+  assert.equal(left(have(mixed, "oignon", "3"), "oignon"), "500 g");
+  assert.equal(stockOf(find("- 2 oignons · A\n", "oignon"), { amount: 100, unit: "g" }), null);
+});
+
+test("a recipe named like the stock is still a recipe, and a removed article takes its stock along", () => {
+  assert.equal(left("- 2 oignons · en stock\n", "oignon"), "2");
+  const stocked = have(LISTED, "oignon");
+  assert.equal(removeArticle(stocked, "oignon"), removeArticle(LISTED, "oignon"));
+  assert.equal(setStock(removeArticle(LISTED, "oignon"), { id: "oignon", name: "oignons" }, { amounts: [["", 2]], unmeasured: 0 }),
+    removeArticle(LISTED, "oignon"));
 });

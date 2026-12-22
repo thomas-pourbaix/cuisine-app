@@ -57,6 +57,8 @@
   <section id="courses" hidden>
     <a class="back" href="#">‹ Recettes</a>
     <h1>Liste de courses</h1>
+    <div id="shopping">
+    <button id="inventory-start" class="secondary">Faire l'inventaire</button>
     <div id="aisles"></div>
     <p id="courses-empty" hidden>La liste est vide.</p>
     <form id="article-form">
@@ -64,8 +66,19 @@
       <input id="article" type="text" autocomplete="off" placeholder="Parmesan" required>
       <button>Ajouter</button>
     </form>
-    <p id="courses-status" role="status" hidden></p>
+    <details id="stock" hidden>
+      <summary id="stock-title"></summary>
+      <ul id="stock-items"></ul>
+    </details>
     <button id="clear" class="secondary">Vider la liste</button>
+    </div>
+    <div id="inventory" hidden>
+      <p>Qu'est-ce que tu as déjà ? Coche ce que tu as en quantité suffisante. Si tu n'en as qu'une partie, écris combien.</p>
+      <div id="inventory-aisles"></div>
+      <button id="inventory-done">Terminé</button>
+      <button id="inventory-cancel" class="secondary">Annuler</button>
+    </div>
+    <p id="courses-status" role="status" hidden></p>
     <template id="bin">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
     </template>

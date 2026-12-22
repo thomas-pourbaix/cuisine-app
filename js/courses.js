@@ -5,6 +5,7 @@ import { agree, findQuantity, formatNumber, formatRounded, singular } from "./sc
 const SOURCE = " · ";
 export const UNSORTED = "À ranger";
 export const BY_HAND = "à la main";
+const IN_STOCK = "en stock";
 export const EMPTY_LIST = "# Courses\n";
 
 const bullets = (markdown) => [...markdown.matchAll(/^[-*] (.+)$/gm)].map((match) => match[1].trim());
@@ -51,6 +52,13 @@ function parseArticle(text) {
   if (Boolean(before) === Boolean(after) || /^\p{P}/u.test(after)) return whole;
   const [unit, ratio] = UNITS[found.unit.toLowerCase()] ?? ["", 1];
   return { name: before || after, amount: sign * Math.max(...found.numbers) * ratio, unit };
+}
+
+// "- moins 2 oignons · en stock": what the shopper already has. "moins" tells it from a recipe of that name.
+const TAKEN_OFF = /^moins\s+/i;
+function readItem({ text, source }) {
+  const stock = source === IN_STOCK && TAKEN_OFF.test(text);
+  return { ...parseArticle(stock ? text.replace(TAKEN_OFF, "") : text), stock };
 }
 
 // "- courgette : 300 g" also gives the average weight of one piece.
@@ -118,6 +126,34 @@ function describeShare(source, sums) {
   return { amount: "", source: `${less} de moins que prévu` };
 }
 
+const sumsOf = ({ amounts }) => new Map(amounts);
+export const formatStock = (have) => formatSums(sumsOf(have));
+
+function subtract(need, have) {
+  const left = sumsOf(need);
+  for (const [unit, amount] of have.amounts) addTo(left, unit, -amount);
+  return left;
+}
+
+// need and have: { amounts: [[unit, amount]], unmeasured }, unmeasured being the lines without a quantity.
+export function isEnough(need, have, weight) {
+  const left = subtract(need, have);
+  if (weight) {
+    left.set("g", (left.get("g") ?? 0) + (left.get("") ?? 0) * weight);
+    left.delete("");
+  }
+  return have.unmeasured >= need.unmeasured && [...left.values()].every((amount) => amount < 0.001);
+}
+
+// What a typed quantity covers, or null when it cannot be compared with what is needed.
+export function stockOf({ need, weight }, { amount, unit }) {
+  const units = need.amounts.map(([known]) => known);
+  const comparable = weight && units.some((known) => known === "" || known === "g") ? ["", "g", ...units] : units;
+  if (!comparable.includes(unit)) return null;
+  const have = { amounts: [[unit, amount]], unmeasured: 0 };
+  return isEnough({ ...need, unmeasured: 0 }, have, weight) ? { ...have, unmeasured: need.unmeasured } : have;
+}
+
 // What is typed in the quantity field: "3", "160 g", "1,5 l". Null when it is anything else.
 // A bare number keeps the unit already shown: "200" typed over "160 g" is 200 g.
 export function parseQuantity(text, shown = "") {
@@ -141,36 +177,52 @@ export function stepQuantity({ amount, unit }, direction) {
   return { amount: Math.max(1, amount + direction * step), unit };
 }
 
-// [{ name: aisle, articles: [{ key, name, total, parts: [{ amount, source }] }] }], in aisle order.
+// [{ name: aisle, articles: [{ key, name, total, parts: [{ amount, source }], ... }] }], in aisle order.
 // One ingredient is one article, however it was added and with or without a quantity.
+// The total is what is left to buy; an article fully in stock says so and gives the quantity needed.
 export function groupByAisle(items, aisles) {
   const articles = new Map();
-  for (const { text, source } of items) {
-    const { name, amount, unit } = parseArticle(text);
+  for (const item of items) {
+    const { name, amount, unit, stock } = readItem(item);
     const id = articleId(name);
-    if (!articles.has(id)) articles.set(id, { id, name, sums: new Map(), unmeasured: 0, sources: new Map() });
-    const article = articles.get(id);
-    const label = source || BY_HAND;
-    if (!article.sources.has(label)) article.sources.set(label, new Map());
-    if (amount === null) {
-      article.unmeasured += 1;
-    } else {
-      addTo(article.sums, unit, amount);
-      addTo(article.sources.get(label), unit, amount);
+    if (!articles.has(id)) {
+      articles.set(id, { id, name, sources: new Map(), needed: new Map(), had: new Map(), need: 0, have: 0 });
     }
+    const article = articles.get(id);
+    if (amount === null) article[stock ? "have" : "need"] += 1;
+    else addTo(stock ? article.had : article.needed, unit, amount);
+    if (stock) continue;
+    const label = item.source || BY_HAND;
+    if (!article.sources.has(label)) article.sources.set(label, new Map());
+    if (amount !== null) addTo(article.sources.get(label), unit, amount);
   }
   const groups = new Map([...aisles.map((aisle) => aisle.name), UNSORTED].map((name) => [name, []]));
-  for (const { id, name, sums, unmeasured, sources } of articles.values()) {
+  for (const { id, name, sources, needed, had, ...unmeasured } of articles.values()) {
+    if (!sources.size) continue;
     const { aisle, weight } = findKnown(name, aisles);
-    const total = formatTotal(sums, weight);
+    const need = { amounts: [...needed], unmeasured: unmeasured.need };
+    const have = { amounts: [...had], unmeasured: unmeasured.have };
+    const stocked = had.size > 0 || have.unmeasured > 0;
+    const inStock = stocked && isEnough(need, have, weight);
+    let left = inStock ? needed : subtract(need, have);
+    // More than enough of one unit does not reduce another, unless the weight of a piece links them.
+    if (stocked && !weight) left = new Map([...left].filter(([, amount]) => amount > 0));
+    const total = formatTotal(left, weight);
+    const parts = [...sources].map(([label, amounts]) => describeShare(label, amounts));
+    if (stocked) parts.push({ amount: "", source: `${formatStock(have)} ${IN_STOCK}`.trim() });
     groups.get(aisle).push({
       // What was asked for is part of the key: a ticked article comes back unticked when more is needed.
-      key: `${id}|${total}|${unmeasured}`,
+      key: `${id}|${total}|${Math.max(0, need.unmeasured - have.unmeasured)}`,
       id,
       weight,
-      name: sums.has("") ? agree(name, sums.get("") > 1) : name,
+      name: needed.has("") ? agree(name, (left.get("") ?? 0) > 1) : name,
       total,
-      parts: [...sources].map(([label, amounts]) => describeShare(label, amounts)),
+      parts,
+      need,
+      needTotal: formatTotal(needed, weight),
+      have,
+      haveTotal: formatStock(have),
+      inStock,
     });
   }
   return [...groups].filter(([, list]) => list.length).map(([name, list]) => ({ name, articles: list }));
@@ -178,17 +230,43 @@ export function groupByAisle(items, aisles) {
 
 const idOf = (line) => {
   const [item] = parseList(line);
-  return item ? articleId(parseArticle(item.text).name) : null;
+  return item ? articleId(readItem(item).name) : null;
 };
 
-export const hasArticle = (markdown, text) => markdown.split("\n").some((line) => idOf(line) === idOf(`- ${text}`));
+export const idOfText = (text) => idOf(`- ${text}`);
+
+export const hasArticle = (markdown, text) => markdown.split("\n").some((line) => idOf(line) === idOfText(text));
 
 export const articleItems = (markdown, id) =>
   parseList(markdown.split("\n").filter((line) => idOf(line) === id).join("\n"));
 
 export const removeArticle = (markdown, id) => markdown.split("\n").filter((line) => idOf(line) !== id).join("\n");
 
-// Makes the total of an article the given quantity. Recipe lines are kept: the difference goes to the
+// "2 oignons", "250 g de lentilles", "160 g d'huile".
+function withQuantity(name, amount, unit, written) {
+  if (!unit) return `${written} ${agree(name, amount > 1)}`;
+  return `${written} ${/^[aeiouyàâéèêëîïôœù]/i.test(name) ? `d'${name}` : `de ${name}`}`;
+}
+
+// Says what the shopper has of an article: { amounts, unmeasured }, or null for nothing. It replaces what was
+// said before. Only what is covered is written, so whatever is added later still shows up.
+export function setStock(markdown, { id, name }, have) {
+  const isStock = (line) => parseList(line).some((item) => readItem(item).stock);
+  const lines = markdown.split("\n").filter((line) => !(idOf(line) === id && isStock(line)));
+  const rest = lines.join("\n");
+  // Removed meanwhile, from another device: its stock is of no use.
+  if (!have || !lines.some((line) => idOf(line) === id)) return rest;
+  // Written in full, never as "1,58 kg": a rounded stock would leave a few grams to buy.
+  const exact = (amount, unit) => `${String(Number(amount.toFixed(4))).replace(".", ",")}${unit && ` ${unit}`}`;
+  const texts = [
+    ...have.amounts.filter(([, amount]) => amount > 0)
+      .map(([unit, amount]) => withQuantity(name, amount, unit, exact(amount, unit))),
+    ...Array(have.unmeasured).fill(name),
+  ];
+  return texts.length ? addItems(rest, texts.map((text) => ({ text: `moins ${text}`, source: IN_STOCK }))) : rest;
+}
+
+// Makes the total of an article the given quantity. Recipe and stock lines are kept: the difference goes to the
 // lines without a source, so each recipe's share stays visible.
 export function setQuantity(markdown, { id, name, weight }, target) {
   const lines = markdown.split("\n");
@@ -198,18 +276,18 @@ export function setQuantity(markdown, { id, name, weight }, target) {
   const byHand = [];
   lines.forEach((line, index) => {
     if (idOf(line) !== id) return;
-    const [{ text, source }] = parseList(line);
-    if (!source) return byHand.push(index);
-    const { amount, unit } = parseArticle(text);
-    if (amount === null) return;
+    const [item] = parseList(line);
+    if (!item.source) return byHand.push(index);
+    const { amount: read, unit, stock } = readItem(item);
+    if (read === null) return;
+    const amount = stock ? -read : read;
     // A weight asked for, over a recipe counted in pieces: the pieces count for what they weigh.
     if (target.unit === "g" && unit === "" && weight) addTo(difference, "g", -amount * weight);
     else addTo(difference, unit, -amount);
   });
   const items = [...difference].filter(([, amount]) => !isZero(amount)).map(([unit, amount]) => {
     const size = Math.abs(amount);
-    const what = unit ? (/^[aeiouyàâéèêëîïôœù]/i.test(name) ? `d'${name}` : `de ${name}`) : agree(name, size > 1);
-    return { text: `${amount < 0 ? "moins " : ""}${formatAmount(size, unit)} ${what}`, source: "" };
+    return { text: `${amount < 0 ? "moins " : ""}${withQuantity(name, size, unit, formatAmount(size, unit))}`, source: "" };
   });
   const rest = lines.filter((_, index) => !byHand.includes(index)).join("\n");
   return items.length ? addItems(rest, items) : rest;

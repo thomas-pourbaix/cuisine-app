@@ -58,6 +58,23 @@ legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
 .steps button { flex: none; font-size: 1.4rem; }
 .articles .steps input { flex: 1; width: 0; height: 44px; padding: 0 2px; text-align: center; font-size: 1rem; font-weight: bold; }
 
+#inventory-start { margin-top: 0; }
+/* Ticked means "I have it" here: nothing is crossed out. */
+#inventory .articles li { grid-template-columns: minmax(0, 1fr) 120px; }
+#inventory .articles input:checked + span { text-decoration: none; }
+#inventory small { display: block; font-size: 1rem; font-weight: normal; }
+#inventory .articles input[type=text] { width: 100%; height: 44px; padding: 0 4px; text-align: center; font: inherit; font-weight: bold;
+  border: 1px solid var(--accent); border-radius: 8px; color: var(--ink); background: #fff; }
+#inventory .articles input::placeholder { color: var(--ink); font-weight: normal; }
+#inventory .articles input[aria-invalid] { border: 3px solid #a11212; }
+
+#stock { margin-top: 24px; }
+#stock summary { padding: 12px 0; font-weight: bold; color: var(--accent); cursor: pointer; }
+#stock ul { list-style: none; margin: 0; padding: 0; }
+#stock li { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin: 0; padding: 6px 0;
+  border-bottom: 1px solid var(--line); font-size: 1rem; text-align: left; }
+#stock li button { flex: none; width: auto; min-height: 44px; margin: 0; padding: 8px 14px; color: var(--accent); background: #fff; }
+
 .table { overflow-x: auto; }
 table { border-collapse: collapse; font-size: 1rem; }
 th, td { min-width: 9rem; padding: 8px; border: 1px solid var(--line); text-align: left; vertical-align: middle; }
