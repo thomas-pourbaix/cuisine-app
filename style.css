@@ -65,6 +65,8 @@ legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
 /* Ticked means "I have it" here: nothing is crossed out. */
 #inventory .articles li { grid-template-columns: minmax(0, 1fr) 120px; }
 #inventory .articles input:checked + span { text-decoration: none; }
+#inventory h2 { display: flex; justify-content: space-between; align-items: flex-end; }
+#inventory h2 small { flex: none; width: 120px; text-align: center; font-weight: bold; color: var(--ink); }
 #inventory small { display: block; font-size: 1rem; font-weight: normal; }
 #inventory .articles input[type=text] { width: 100%; height: 44px; padding: 0 4px; text-align: center; font: inherit; font-weight: bold;
   border: 1px solid var(--accent); border-radius: 8px; color: var(--ink); background: #fff; }

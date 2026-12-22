@@ -516,7 +516,14 @@ function renderInventory() {
   $("inventory-aisles").replaceChildren(...listArticles().flatMap(({ name, articles }) => {
     const list = element("ul", ...articles.map(inventoryLine));
     list.className = "articles";
-    return [element("h2", name), list];
+    const heading = element("h2", element("span", name));
+    // Names the column of fields; each field already says it to screen readers.
+    if (articles.some(({ need }) => need.amounts.length)) {
+      const column = element("small", "En stock");
+      column.setAttribute("aria-hidden", "true");
+      heading.append(column);
+    }
+    return [heading, list];
   }));
 }
 
