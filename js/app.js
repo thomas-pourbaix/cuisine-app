@@ -309,25 +309,27 @@ function renderCourses() {
   const focused = document.activeElement?.closest?.("#aisles") ? document.activeElement.getAttribute("aria-label") : null;
   const groups = groupByAisle(parseList(shownList()), aisles);
   const checked = new Set(JSON.parse(localStorage.getItem(checksKey(LIST)) ?? "[]"));
-  $("aisles").replaceChildren(...groups.flatMap(({ name: aisle, articles }, index) => {
-    const rows = articles.map((article) => {
+  $("aisles").replaceChildren(...groups.flatMap(({ name: aisle, articles }) => {
+    const lines = articles.map((article) => {
       const { key, name, parts } = article;
       const box = checkbox(checked.has(key), (on) => {
         on ? checked.add(key) : checked.delete(key);
         localStorage.setItem(checksKey(LIST), JSON.stringify([...checked]));
       });
-      const details = parts.map(({ amount, source }) => element("div", amount ? `${amount} : ${source}` : source));
       const bin = iconButton($("bin").content.cloneNode(true), `Supprimer ${name}`, () => removeFromList(article));
       bin.className = "bin";
-      return element("tr", element("td", element("label", box, element("span", name))),
-        element("td", quantityControl(article)), element("td", ...details), element("td", bin));
+      const line = element("li", element("label", box, element("span", name)), quantityControl(article), bin);
+      // Shares are shown only when they explain a sum: for a single source they would repeat the quantity.
+      if (parts.length > 1) {
+        const shares = element("div", ...parts.map(({ amount, source }) => element("div", amount ? `${amount} : ${source}` : source)));
+        shares.className = "shares";
+        line.append(shares);
+      }
+      return line;
     });
-    const header = element("tr", ...["Article", "Quantité", "Pour", ""].map((text) => element("th", text)));
-    const table = element("table", element("colgroup", element("col"), element("col"), element("col"), element("col")), element("thead", header), element("tbody", ...rows));
-    // Column titles are read once; repeated for every aisle they would only be noise.
-    if (index > 0) table.tHead.className = "unseen";
-    table.className = "articles";
-    return [element("h2", aisle), table];
+    const list = element("ul", ...lines);
+    list.className = "articles";
+    return [element("h2", aisle), list];
   }));
   // The button just pressed was redrawn: keyboard and screen reader users stay on it.
   if (focused) [...$("aisles").querySelectorAll("button, input")].find((el) => el.getAttribute("aria-label") === focused)?.focus();
