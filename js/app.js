@@ -319,11 +319,11 @@ function renderCourses() {
       const details = parts.map(({ amount, source }) => element("div", amount ? `${amount} : ${source}` : source));
       const bin = iconButton($("bin").content.cloneNode(true), `Supprimer ${name}`, () => removeFromList(article));
       bin.className = "bin";
-      return element("tr", element("td", element("label", box, element("span", name)), quantityControl(article)),
-        element("td", ...details), element("td", bin));
+      return element("tr", element("td", element("label", box, element("span", name))),
+        element("td", quantityControl(article)), element("td", ...details), element("td", bin));
     });
-    const header = element("tr", ...["Article", "Pour", ""].map((text) => element("th", text)));
-    const table = element("table", element("colgroup", element("col"), element("col"), element("col")), element("thead", header), element("tbody", ...rows));
+    const header = element("tr", ...["Article", "Quantité", "Pour", ""].map((text) => element("th", text)));
+    const table = element("table", element("colgroup", element("col"), element("col"), element("col"), element("col")), element("thead", header), element("tbody", ...rows));
     // Column titles are read once; repeated for every aisle they would only be noise.
     if (index > 0) table.tHead.className = "unseen";
     table.className = "articles";

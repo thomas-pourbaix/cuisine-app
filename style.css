@@ -42,21 +42,21 @@ legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
 #shop-items label { margin: 0; font-weight: normal; }
 
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-/* No minimum width: the three columns must fit a phone without scrolling. */
 .articles { width: 100%; table-layout: fixed; }
 .articles th, .articles td { min-width: 0; padding: 8px 6px; vertical-align: top; font-weight: normal; }
 .articles th { font-weight: bold; }
-.articles col:nth-child(1) { width: 54%; }
-.articles col:nth-child(3) { width: 52px; }
+.articles col:nth-child(2) { width: 184px; }
+.articles col:nth-child(4) { width: 52px; }
 .articles button { width: 44px; height: 44px; margin: 0; padding: 0; line-height: 1; color: var(--accent); background: #fff;
   touch-action: manipulation; }
 .articles button:disabled { color: var(--ink); background: var(--panel); border-style: dashed; }
 .articles .bin { width: 100%; border-color: transparent; }
 .articles .bin svg { display: block; margin: auto; }
-.steps { display: flex; gap: 4px; max-width: 220px; margin-top: 8px; }
+.steps { display: flex; gap: 4px; }
 .steps button { flex: none; font-size: 1.4rem; }
 .articles .steps input { flex: 1; width: 0; height: 44px; padding: 0 2px; text-align: center; font-size: 1rem; font-weight: bold; }
-.articles label { display: flex; gap: 10px; align-items: flex-start; min-height: 32px; cursor: pointer; }
+.articles label { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding-top: 9px; cursor: pointer; }
+.articles td:nth-child(3) { padding-top: 17px; }
 .articles input { flex: none; width: 26px; height: 26px; margin: 0; accent-color: var(--accent); }
 .articles input:checked + span { text-decoration: line-through; }
 
@@ -76,3 +76,15 @@ button.secondary { color: var(--accent); background: #fff; margin-top: 24px; }
 #courses-status { position: sticky; bottom: 0; margin: 16px 0 0; padding: 12px; font-weight: bold; text-align: left;
   color: var(--ink); background: var(--accent-pale); border-radius: 8px; }
 #courses-status button { width: auto; margin: 0 0 0 8px; padding: 8px 14px; }
+
+/* Four columns do not fit a phone: the recipes go under the line, across its whole width. */
+@media (max-width: 599px) {
+  .articles thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .articles, .articles tbody { display: block; }
+  .articles tr { display: grid; grid-template-columns: minmax(0, 1fr) 156px 40px; column-gap: 4px; padding: 6px 0;
+    border-bottom: 1px solid var(--line); }
+  .articles td { border: 0; padding: 0; }
+  .articles td:nth-child(3) { grid-row: 2; grid-column: 1 / -1; padding: 2px 0 0 36px; text-align: left; }
+  .articles .steps button { width: 38px; }
+  .articles .steps { gap: 2px; }
+}
