@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addItems, groupByAisle, parseAisles, parseList } from "../js/courses.js";
+import {
+  addItems, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity, removeArticle, setQuantity, stepQuantity,
+} from "../js/courses.js";
 import { shoppingLine } from "../js/scale.js";
 
 const plain = (text) => text.replace(/[\u00a0\u202f]/g, " ");
@@ -18,9 +20,20 @@ test("the same ingredient is summed, and each recipe's share stays visible", () 
   assert.deepEqual(show([["2 oignons", "Potage"], ["2 oignons", "Potage"]]), [["Légumes", "oignons", "4", "4 Potage"]]);
 });
 
-test("quantities that cannot be added stay on separate lines", () => {
-  assert.deepEqual(show([["2 courgettes", "A"], ["Courgette 1,6 kg"]]).map((row) => row[2]), ["2", "1,6 kg"]);
-  assert.deepEqual(show([["Parmesan", "A"], ["Parmesan 160 g"]]).map((row) => row[2]), ["", "160 g"]);
+test("one ingredient is one line, with or without a quantity, whatever the order", () => {
+  assert.deepEqual(show([["2 oignons", "Potage"], ["oignons"]]), [["Légumes", "oignons", "2", "2 Potage + à la main"]]);
+  assert.deepEqual(show([["Oignon"], ["2 oignons", "Potage"]]), [["Légumes", "Oignons", "2", "à la main + 2 Potage"]]);
+  assert.deepEqual(show([["Parmesan"], ["parmesan"]]), [["Fromage", "Parmesan", "", "à la main"]]);
+  assert.deepEqual(show([["2 grosses courgettes", "A"], ["Courgette 1,6 kg"]]), [
+    ["Légumes", "grosses courgettes", "2 + 1,6 kg", "2 A + 1,6 kg à la main"],
+  ]);
+  assert.equal(show([["3 belles pommes de terre", "A"], ["pommes de terre"]]).length, 1);
+});
+
+test("different products are not merged", () => {
+  for (const [one, other] of [["gros sel", "sel"], ["petits pois", "pois"], ["petit beurre", "beurre"], ["pomme", "pomme de terre"]]) {
+    assert.equal(show([[one], [other]]).length, 2);
+  }
 });
 
 test("a wording that is not understood is kept as written, never lost nor summed", () => {
@@ -40,6 +53,7 @@ test("a ticked article is no longer the same one once more of it is needed", () 
   const key = (items) => groupByAisle(items, aisles)[0].articles[0].key;
   const one = [{ text: "1 oignon", source: "A" }];
   assert.notEqual(key(one), key([...one, { text: "1 oignon", source: "B" }]));
+  assert.notEqual(key(one), key([...one, { text: "oignon", source: "" }]));
 });
 
 test("adding to the list only adds lines, and what is written is read back", () => {
@@ -56,4 +70,50 @@ test("the shopping line carries the rounded quantity, agreed with it", () => {
     ["1 potimarron", people, "1 ½ potimarrons"], ["Quelques noisettes", people, "Quelques noisettes"]];
   for (const [text, factor, expected] of cases) assert.equal(plain(shoppingLine(text, factor)), expected);
   assert.equal(show([["1 ½ potimarrons", "A"], ["1 potimarron", "B"]])[0][2], "2 ½");
+});
+
+const LISTED = "# Courses\n\n- 2 oignons · Potage\n- 3 oignons · Quiche\n- Parmesan\n- 20 g de beurre · Potage\n";
+const rows = (markdown) => show(parseList(markdown).map(({ text, source }) => [text, source]));
+const row = (markdown, name) => rows(markdown).find((r) => r[1].toLowerCase().startsWith(name));
+
+test("the total becomes the quantity asked for, and recipe lines are untouched", () => {
+  const onion = { id: "oignon", name: "oignons" };
+  const cases = [["7", "7", "2 Potage + 3 Quiche + 2 à la main"], ["4", "4", "2 Potage + 3 Quiche + − 1 à la main"],
+    ["5", "5", "2 Potage + 3 Quiche"], ["1,5 kg", "1,5 kg", "2 Potage + 3 Quiche + 1,5 kg − 5 à la main"]];
+  let markdown = LISTED;
+  for (const [typed, total, shares] of cases) {
+    // Each change starts from the previous one: adjustments replace each other, they do not pile up.
+    markdown = setQuantity(markdown, onion, parseQuantity(typed));
+    assert.deepEqual(row(markdown, "oignon").slice(2), [total, shares]);
+    assert.ok(markdown.includes("- 2 oignons · Potage\n- 3 oignons · Quiche\n"));
+  }
+});
+
+test("an article without a quantity gets one, and stays a single line", () => {
+  const markdown = setQuantity(LISTED, { id: "parmesan", name: "Parmesan" }, parseQuantity("160 g"));
+  assert.deepEqual(row(markdown, "parmesan"), ["Fromage", "Parmesan", "160 g", "160 g à la main"]);
+  assert.equal(rows(markdown).length, 3);
+  const odd = setQuantity("- Chèvres 2 buchettes\n", { id: "chevre 2 buchette", name: "Chèvres 2 buchettes" }, { amount: 3, unit: "" });
+  assert.deepEqual(rows(odd).map((r) => r[2]), ["3"]);
+});
+
+test("a typed quantity is read or refused, never guessed", () => {
+  assert.deepEqual(parseQuantity("200", "160 g"), { amount: 200, unit: "g" });
+  assert.deepEqual(parseQuantity("2", "1,25 kg"), { amount: 2000, unit: "g" });
+  assert.deepEqual(parseQuantity("1 ½"), { amount: 1.5, unit: "" });
+  for (const text of ["", "beaucoup", "3 gros", "2 à 3", "-1"]) assert.equal(parseQuantity(text), null);
+});
+
+test("minus and plus never reach zero, and minus undoes plus", () => {
+  assert.equal(stepQuantity({ amount: 1, unit: "" }, -1).amount, 1);
+  for (const amount of [2, 20, 35, 100, 150, 1000]) {
+    const up = stepQuantity({ amount, unit: "g" }, 1);
+    assert.equal(stepQuantity(up, -1).amount, amount);
+  }
+});
+
+test("an article already listed is recognised however it is written, and removing it leaves the others", () => {
+  for (const text of ["oignon", "Oignons", "3 oignons", "gros oignons"]) assert.ok(hasArticle(LISTED, text), text);
+  assert.ok(!hasArticle(LISTED, "échalote"));
+  assert.equal(removeArticle(LISTED, "oignon"), "# Courses\n\n- Parmesan\n- 20 g de beurre · Potage\n");
 });

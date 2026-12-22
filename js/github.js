@@ -46,6 +46,7 @@ async function updateFile(token, path, change, message, read = readRecipe) {
   for (let attempt = 1; ; attempt++) {
     const file = await read(token, path);
     const updated = change(file?.markdown ?? "");
+    if (updated === file?.markdown) return updated;
     try {
       await request(token, path, {
         method: "PUT",

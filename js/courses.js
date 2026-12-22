@@ -31,7 +31,7 @@ const normalize = (text) => text.toLowerCase().replaceAll("œ", "oe").split(/[^\
 // Weights are summed in g and volumes in cl, so 500 g and 1 kg add up.
 const UNITS = { mg: ["g", 0.001], g: ["g", 1], kg: ["g", 1000], ml: ["cl", 0.1], cl: ["cl", 1], dl: ["cl", 10], l: ["cl", 100] };
 
-function formatAmount(amount, unit) {
+export function formatAmount(amount, unit) {
   if (unit === "g" && amount >= 1000) return `${formatNumber(amount / 1000, 2)} kg`;
   if (unit === "cl" && amount >= 100) return `${formatNumber(amount / 100, 2)} l`;
   if (unit) return `${formatNumber(amount, 2)} ${unit}`;
@@ -44,11 +44,13 @@ function parseArticle(text) {
   const whole = { name: text, amount: null, unit: "" };
   const found = findQuantity(text);
   if (!found) return whole;
-  const before = found.before.replace(/^\s*(au moins|environ)\s*$/i, "").replace(/[\s:*x×]+$/, "").trim();
+  // "moins 1 oignon": what the shopper took off a recipe's share.
+  const sign = /^\s*moins\s*$/i.test(found.before) ? -1 : 1;
+  const before = found.before.replace(/^\s*(au moins|moins|environ)\s*$/i, "").replace(/[\s:*x×]+$/, "").trim();
   const after = found.rest.replace(found.unit ? /^\s*(de\s+|d['’]\s*)?/i : /^\s*/, "").trim();
   if (Boolean(before) === Boolean(after) || /^\p{P}/u.test(after)) return whole;
   const [unit, ratio] = UNITS[found.unit.toLowerCase()] ?? ["", 1];
-  return { name: before || after, amount: Math.max(...found.numbers) * ratio, unit };
+  return { name: before || after, amount: sign * Math.max(...found.numbers) * ratio, unit };
 }
 
 export function parseAisles(markdown) {
@@ -71,28 +73,108 @@ function findAisle(name, aisles) {
   return best.name;
 }
 
+// "2 grosses courgettes" and "courgettes" are the same thing to buy; "gros sel" and "petits pois" are not
+// "sel" and "pois".
+const SIZES = /^(?:(?:gros|grosse|grand|grande|petit|petite|moyen|moyenne|beau|bel|belle) )+(?=\p{L})/u;
+const NAMED_BY_SIZE = /^(gros sel|petit (pois|beurre|suisse|pain|sale|four|lait))\b/;
+
+function articleId(name) {
+  const id = normalize(name.replace(/\s*[(,].*$/, "")) || name;
+  return NAMED_BY_SIZE.test(id) ? id : id.replace(SIZES, "");
+}
+
+// Sums per unit: a count and a weight cannot be added, they are shown side by side ("2 + 1,6 kg").
+const addTo = (sums, unit, amount) => sums.set(unit, (sums.get(unit) ?? 0) + amount);
+const isZero = (amount) => Math.abs(amount) < 0.001;
+function formatSums(sums) {
+  return [...sums].filter(([, amount]) => !isZero(amount)).map(([unit, amount], index) => {
+    const sign = amount < 0 ? "− " : index > 0 ? "+ " : "";
+    return sign + formatAmount(Math.abs(amount), unit);
+  }).join(" ");
+}
+
+// What is typed in the quantity field: "3", "160 g", "1,5 l". Null when it is anything else.
+// A bare number keeps the unit already shown: "200" typed over "160 g" is 200 g.
+export function parseQuantity(text, shown = "") {
+  const read = (value) => {
+    const found = findQuantity(value);
+    if (!found || found.before.trim() || found.rest.trim() || found.numbers.length > 1) return null;
+    const [unit, ratio] = UNITS[found.unit.toLowerCase()] ?? ["", 1];
+    return { amount: found.numbers[0] * ratio, unit, written: found.unit };
+  };
+  const typed = read(text);
+  const unit = read(shown)?.written;
+  const quantity = typed && !typed.written && unit ? read(`${text} ${unit}`) : typed;
+  return quantity && { amount: quantity.amount, unit: quantity.unit };
+}
+
+// One press on − or +: 1 for a count, a step that suits the amount for a weight or a volume.
+export function stepQuantity({ amount, unit }, direction) {
+  const reference = direction < 0 ? amount - 0.001 : amount;
+  const step = !unit || reference < 20 ? 1 : reference < 100 ? 5 : reference < 1000 ? 50 : 100;
+  return { amount: Math.max(1, amount + direction * step), unit };
+}
+
 // [{ name: aisle, articles: [{ key, name, total, parts: [{ amount, source }] }] }], in aisle order.
+// One ingredient is one article, however it was added and with or without a quantity.
 export function groupByAisle(items, aisles) {
   const articles = new Map();
   for (const { text, source } of items) {
     const { name, amount, unit } = parseArticle(text);
-    const id = `${normalize(name.replace(/\s*[(,].*$/, "")) || name}|${amount === null ? "-" : unit}`;
-    if (!articles.has(id)) articles.set(id, { id, name, unit, sum: null, sources: new Map() });
+    const id = articleId(name);
+    if (!articles.has(id)) articles.set(id, { id, name, sums: new Map(), unmeasured: 0, sources: new Map() });
     const article = articles.get(id);
-    if (amount !== null) article.sum = (article.sum ?? 0) + amount;
     const label = source || BY_HAND;
-    article.sources.set(label, (article.sources.get(label) ?? 0) + (amount ?? 0));
+    if (!article.sources.has(label)) article.sources.set(label, new Map());
+    if (amount === null) {
+      article.unmeasured += 1;
+    } else {
+      addTo(article.sums, unit, amount);
+      addTo(article.sources.get(label), unit, amount);
+    }
   }
   const groups = new Map([...aisles.map((aisle) => aisle.name), UNSORTED].map((name) => [name, []]));
-  for (const { id, name, unit, sum, sources } of articles.values()) {
-    const total = sum === null ? "" : formatAmount(sum, unit);
+  for (const { id, name, sums, unmeasured, sources } of articles.values()) {
+    const total = formatSums(sums);
     groups.get(findAisle(name, aisles)).push({
-      // The total is part of the key: a ticked article comes back unticked when more is needed.
-      key: `${id}|${total}`,
-      name: sum === null || unit ? name : agree(name, sum > 1),
+      // What was asked for is part of the key: a ticked article comes back unticked when more is needed.
+      key: `${id}|${total}|${unmeasured}`,
+      id,
+      name: sums.has("") ? agree(name, sums.get("") > 1) : name,
       total,
-      parts: [...sources].map(([label, amount]) => ({ amount: sum === null ? "" : formatAmount(amount, unit), source: label })),
+      parts: [...sources].map(([label, amounts]) => ({ amount: formatSums(amounts), source: label })),
     });
   }
   return [...groups].filter(([, list]) => list.length).map(([name, list]) => ({ name, articles: list }));
+}
+
+const idOf = (line) => {
+  const [item] = parseList(line);
+  return item ? articleId(parseArticle(item.text).name) : null;
+};
+
+export const hasArticle = (markdown, text) => markdown.split("\n").some((line) => idOf(line) === idOf(`- ${text}`));
+
+export const removeArticle = (markdown, id) => markdown.split("\n").filter((line) => idOf(line) !== id).join("\n");
+
+// Makes the total of an article the given quantity. Recipe lines are kept: the difference goes to the
+// lines without a source, so each recipe's share stays visible.
+export function setQuantity(markdown, { id, name }, target) {
+  const lines = markdown.split("\n");
+  const difference = new Map([[target.unit, target.amount]]);
+  const byHand = [];
+  lines.forEach((line, index) => {
+    if (idOf(line) !== id) return;
+    const [{ text, source }] = parseList(line);
+    if (!source) return byHand.push(index);
+    const { amount, unit } = parseArticle(text);
+    if (amount !== null) addTo(difference, unit, -amount);
+  });
+  const items = [...difference].filter(([, amount]) => !isZero(amount)).map(([unit, amount]) => {
+    const size = Math.abs(amount);
+    const what = unit ? (/^[aeiouyàâéèêëîïôœù]/i.test(name) ? `d'${name}` : `de ${name}`) : agree(name, size > 1);
+    return { text: `${amount < 0 ? "moins " : ""}${formatAmount(size, unit)} ${what}`, source: "" };
+  });
+  const rest = lines.filter((_, index) => !byHand.includes(index)).join("\n");
+  return items.length ? addItems(rest, items) : rest;
 }

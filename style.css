@@ -49,9 +49,17 @@ legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
 .articles col:nth-child(1) { width: 44%; }
 .articles col:nth-child(2) { width: 20%; }
 .articles td:nth-child(2) { font-weight: bold; }
+.articles td > button { width: 100%; min-height: 40px; margin: 0; padding: 4px; font-size: 1rem; color: var(--accent); background: #fff;
+  border: 1px solid var(--accent); border-radius: 8px; }
+.articles td > button[aria-expanded="true"] { color: #fff; background: var(--accent); }
+.editor form { margin: 0; padding: 12px; }
+.steps { display: flex; gap: 10px; }
+.steps .step { flex: none; width: 52px; height: 52px; margin: 0; padding: 0; font-size: 1.5rem; line-height: 1;
+  color: var(--accent); background: #fff; touch-action: manipulation; }
+.articles .steps input { flex: 1; width: 0; height: 52px; text-align: center; font-weight: bold; }
 .articles label { display: flex; gap: 10px; align-items: flex-start; min-height: 32px; cursor: pointer; }
 .articles input { flex: none; width: 26px; height: 26px; margin: 0; accent-color: var(--accent); }
-.articles input:checked + span, .articles tr:has(input:checked) td:nth-child(2) { text-decoration: line-through; }
+.articles input:checked + span, .articles tr:has(label input:checked) td:nth-child(2) > button { text-decoration: line-through; }
 
 .table { overflow-x: auto; }
 table { border-collapse: collapse; font-size: 1rem; }
@@ -65,3 +73,6 @@ form input, textarea { width: 100%; padding: 12px; font: inherit; color: var(--i
 button { width: 100%; margin-top: 12px; padding: 14px; font: inherit; font-weight: bold; color: #fff; background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; }
 button.secondary { color: var(--accent); background: #fff; margin-top: 24px; }
 #status { font-weight: bold; }
+/* Seen from any line of a long list. */
+#courses-status { position: sticky; bottom: 0; margin: 16px 0 0; padding: 12px; font-weight: bold; text-align: left;
+  color: var(--ink); background: var(--accent-pale); border-radius: 8px; }
