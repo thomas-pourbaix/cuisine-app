@@ -155,12 +155,17 @@ const idOf = (line) => {
 
 export const hasArticle = (markdown, text) => markdown.split("\n").some((line) => idOf(line) === idOf(`- ${text}`));
 
+export const articleItems = (markdown, id) =>
+  parseList(markdown.split("\n").filter((line) => idOf(line) === id).join("\n"));
+
 export const removeArticle = (markdown, id) => markdown.split("\n").filter((line) => idOf(line) !== id).join("\n");
 
 // Makes the total of an article the given quantity. Recipe lines are kept: the difference goes to the
 // lines without a source, so each recipe's share stays visible.
 export function setQuantity(markdown, { id, name }, target) {
   const lines = markdown.split("\n");
+  // Removed meanwhile, from another device: a late change does not bring it back.
+  if (!lines.some((line) => idOf(line) === id)) return markdown;
   const difference = new Map([[target.unit, target.amount]]);
   const byHand = [];
   lines.forEach((line, index) => {

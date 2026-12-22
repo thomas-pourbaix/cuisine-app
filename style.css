@@ -46,20 +46,19 @@ legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
 .articles { width: 100%; table-layout: fixed; }
 .articles th, .articles td { min-width: 0; padding: 8px 6px; vertical-align: top; font-weight: normal; }
 .articles th { font-weight: bold; }
-.articles col:nth-child(1) { width: 44%; }
-.articles col:nth-child(2) { width: 20%; }
-.articles td:nth-child(2) { font-weight: bold; }
-.articles td > button { width: 100%; min-height: 40px; margin: 0; padding: 4px; font-size: 1rem; color: var(--accent); background: #fff;
-  border: 1px solid var(--accent); border-radius: 8px; }
-.articles td > button[aria-expanded="true"] { color: #fff; background: var(--accent); }
-.editor form { margin: 0; padding: 12px; }
-.steps { display: flex; gap: 10px; }
-.steps .step { flex: none; width: 52px; height: 52px; margin: 0; padding: 0; font-size: 1.5rem; line-height: 1;
-  color: var(--accent); background: #fff; touch-action: manipulation; }
-.articles .steps input { flex: 1; width: 0; height: 52px; text-align: center; font-weight: bold; }
+.articles col:nth-child(1) { width: 54%; }
+.articles col:nth-child(3) { width: 52px; }
+.articles button { width: 44px; height: 44px; margin: 0; padding: 0; line-height: 1; color: var(--accent); background: #fff;
+  touch-action: manipulation; }
+.articles button:disabled { color: var(--ink); background: var(--panel); border-style: dashed; }
+.articles .bin { width: 100%; border-color: transparent; }
+.articles .bin svg { display: block; margin: auto; }
+.steps { display: flex; gap: 4px; max-width: 220px; margin-top: 8px; }
+.steps button { flex: none; font-size: 1.4rem; }
+.articles .steps input { flex: 1; width: 0; height: 44px; padding: 0 2px; text-align: center; font-size: 1rem; font-weight: bold; }
 .articles label { display: flex; gap: 10px; align-items: flex-start; min-height: 32px; cursor: pointer; }
 .articles input { flex: none; width: 26px; height: 26px; margin: 0; accent-color: var(--accent); }
-.articles input:checked + span, .articles tr:has(label input:checked) td:nth-child(2) > button { text-decoration: line-through; }
+.articles input:checked + span { text-decoration: line-through; }
 
 .table { overflow-x: auto; }
 table { border-collapse: collapse; font-size: 1rem; }
@@ -76,3 +75,4 @@ button.secondary { color: var(--accent); background: #fff; margin-top: 24px; }
 /* Seen from any line of a long list. */
 #courses-status { position: sticky; bottom: 0; margin: 16px 0 0; padding: 12px; font-weight: bold; text-align: left;
   color: var(--ink); background: var(--accent-pale); border-radius: 8px; }
+#courses-status button { width: auto; margin: 0 0 0 8px; padding: 8px 14px; }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addItems, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity, removeArticle, setQuantity, stepQuantity,
+  addItems, articleItems, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity, removeArticle, setQuantity, stepQuantity,
 } from "../js/courses.js";
 import { shoppingLine } from "../js/scale.js";
 
@@ -116,4 +116,10 @@ test("an article already listed is recognised however it is written, and removin
   for (const text of ["oignon", "Oignons", "3 oignons", "gros oignons"]) assert.ok(hasArticle(LISTED, text), text);
   assert.ok(!hasArticle(LISTED, "échalote"));
   assert.equal(removeArticle(LISTED, "oignon"), "# Courses\n\n- Parmesan\n- 20 g de beurre · Potage\n");
+});
+
+test("a late change does not bring back a removed article, and undoing a removal restores every share", () => {
+  const removed = removeArticle(LISTED, "oignon");
+  assert.equal(setQuantity(removed, { id: "oignon", name: "oignons" }, { amount: 7, unit: "" }), removed);
+  assert.deepEqual(row(addItems(removed, articleItems(LISTED, "oignon")), "oignon"), row(LISTED, "oignon"));
 });

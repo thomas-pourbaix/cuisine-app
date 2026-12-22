@@ -1,8 +1,8 @@
 import { marked } from "../vendor/marked.js";
 import DOMPurify from "../vendor/purify.js";
 import {
-  addItems, EMPTY_LIST, formatAmount, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity, removeArticle,
-  setQuantity, stepQuantity,
+  addItems, articleItems, EMPTY_LIST, formatAmount, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity,
+  removeArticle, setQuantity, stepQuantity,
 } from "./courses.js";
 import { addNote, AISLES, LIST, listRecipes, readOptional, readRecipe, updateList } from "./github.js";
 import { localDate, recipeTitle, splitFrontMatter } from "./recipe.js";
@@ -17,6 +17,14 @@ let currentTitle = "";
 let currentFactor = 1;
 let ingredients = [];
 let aisles = [];
+let savedList = "";
+// Quantities changed on screen and not saved yet, by article. Kept on the device: a closed tab or a shop
+// without network loses nothing, they are sent the next time the list is opened.
+const PENDING = "cuisine:pending";
+const pending = new Map(JSON.parse(localStorage.getItem(PENDING) ?? "[]"));
+const removing = new Set();
+let saveTimer;
+let writes = Promise.resolve();
 
 const token = () => localStorage.getItem(TOKEN);
 const checksKey = (path) => `cuisine:checks:${path}`;
@@ -193,87 +201,137 @@ function element(tag, ...children) {
   return result;
 }
 
-function closeEditor() {
-  document.querySelector(".editor")?.remove();
-  document.querySelector(".articles [aria-expanded=true]")?.setAttribute("aria-expanded", "false");
+const applyPending = (markdown, changes) =>
+  [...changes].reduce((list, [id, { name, target }]) => setQuantity(list, { id, name }, target), markdown);
+
+// What the shopper sees: the saved list with the changes still on their way.
+const shownList = () => [...removing].reduce(removeArticle, applyPending(savedList, pending));
+
+const storePending = () => localStorage.setItem(PENDING, JSON.stringify([...pending]));
+
+// One write at a time, in the order they were asked for.
+function write(change, message) {
+  const result = writes.then(async () => { savedList = await updateList(token(), change, message); });
+  writes = result.catch(() => {});
+  return result;
 }
 
-// − and + only change the field: one save, hence one commit, for the whole adjustment.
-function toggleEditor(row, edit, article) {
-  const wasOpen = edit.getAttribute("aria-expanded") === "true";
-  closeEditor();
-  if (wasOpen) return;
-  edit.setAttribute("aria-expanded", "true");
+async function savePending() {
+  clearTimeout(saveTimer);
+  if (!pending.size || !token()) return;
+  const batch = new Map(pending);
+  const names = [...batch.values()].map(({ name }) => name).join(", ");
+  try {
+    await write((markdown) => applyPending(markdown, batch), `quantité modifiée (${names})`);
+    for (const [id, change] of batch) if (pending.get(id) === change) pending.delete(id);
+    storePending();
+    // Never redraw under a field being typed in.
+    if (currentPath === COURSES && !document.activeElement?.matches("#aisles input[type=text]")) renderCourses();
+    if (currentPath === COURSES) say($("courses-status"), "");
+  } catch (error) {
+    if (currentPath === COURSES) say($("courses-status"), `Quantité gardée sur cet appareil, pas encore enregistrée. ${explain(error)}`);
+  }
+}
+
+// Repeated presses make one save, hence one commit.
+function changeQuantity(article, target, delay = 0) {
+  pending.set(article.id, { name: article.name, target });
+  storePending();
+  const redraw = () => { if (currentPath === COURSES) renderCourses(); };
+  delay ? setTimeout(redraw, delay) : redraw();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(savePending, 1200);
+}
+
+function iconButton(content, label, onPress) {
+  const button = element("button", content);
+  button.type = "button";
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", onPress);
+  return button;
+}
+
+function quantityControl(article) {
+  const { name, total } = article;
+  const current = parseQuantity(total);
   const field = document.createElement("input");
   field.type = "text";
-  field.value = article.total;
-  field.placeholder = "3 ou 160 g";
+  field.value = total;
   field.autocomplete = "off";
-  field.setAttribute("aria-label", `Quantité de ${article.name}`);
-  const press = (text, label, direction) => {
-    const button = element("button", text);
-    button.type = "button";
-    button.className = "step";
-    button.setAttribute("aria-label", label);
-    button.addEventListener("click", () => {
-      const current = parseQuantity(field.value, article.total);
-      if (!current && field.value.trim()) return refuse();
-      const next = current ? stepQuantity(current, direction) : { amount: 1, unit: "" };
-      field.value = formatAmount(next.amount, next.unit);
-    });
-    return button;
+  field.enterKeyHint = "done";
+  field.setAttribute("aria-label", `Quantité de ${name}`);
+  field.addEventListener("focus", () => field.select());
+  field.addEventListener("keydown", (event) => { if (event.key === "Enter") field.blur(); });
+  // Leaving the field may be a press on another button: redrawing at once would swallow that press.
+  field.addEventListener("change", () => {
+    const target = parseQuantity(field.value, total);
+    if (target && target.amount > 0) return changeQuantity(article, target, 200);
+    field.value = total;
+    say($("courses-status"), "Quantité non comprise. Écris par exemple 3, 160 g ou 1,5 l.");
+  });
+  const step = (direction) => () => {
+    const typed = parseQuantity(field.value, total) ?? current;
+    changeQuantity(article, typed ? stepQuantity(typed, direction) : { amount: 1, unit: "" });
   };
-  const refuse = () => say($("courses-status"), "Quantité non comprise. Écris par exemple 3, 160 g ou 1,5 l.");
-  const steps = element("div", press("−", "Diminuer", -1), field, press("+", "Augmenter", 1));
-  steps.className = "steps";
-  const save = element("button", "Enregistrer");
-  const remove = element("button", "Retirer de la liste");
-  remove.type = "button";
-  remove.className = "secondary";
-  remove.addEventListener("click", () => {
-    if (!confirm(`Retirer « ${article.name} » de la liste ?`)) return;
-    changeList(remove, (markdown) => removeArticle(markdown, article.id), `${article.name} retiré`);
-  });
-  const form = element("form", steps, save, remove);
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const target = parseQuantity(field.value, article.total);
-    if (!target || target.amount <= 0) return refuse();
-    changeList(save, (markdown) => setQuantity(markdown, article, target), `quantité modifiée (${article.name})`);
-  });
-  const cell = element("td", form);
-  cell.colSpan = 3;
-  const editor = element("tr", cell);
-  editor.className = "editor";
-  row.after(editor);
+  const less = iconButton("−", `Diminuer ${name}`, step(-1));
+  const more = iconButton("+", `Augmenter ${name}`, step(1));
+  less.disabled = !current || current.amount <= 1;
+  // "2 + 1,6 kg" has no single number to step: only typing says which one is meant.
+  more.disabled = !current && Boolean(total);
+  const control = element("div", less, field, more);
+  control.className = "steps";
+  return control;
 }
 
-function renderCourses(markdown) {
-  const groups = groupByAisle(parseList(markdown), aisles);
+async function removeFromList({ id, name }) {
+  const items = articleItems(shownList(), id);
+  pending.delete(id);
+  storePending();
+  removing.add(id);
+  renderCourses();
+  try {
+    await write((markdown) => removeArticle(markdown, id), `${name} retiré`);
+    removing.delete(id);
+    if (currentPath !== COURSES) return;
+    const undo = element("button", "Annuler");
+    undo.type = "button";
+    undo.addEventListener("click", () => changeList(undo, (markdown) => addItems(markdown, items), `${name} remis`));
+    say($("courses-status"), `« ${name} » retiré. `);
+    $("courses-status").append(undo);
+  } catch (error) {
+    removing.delete(id);
+    if (currentPath !== COURSES) return;
+    renderCourses();
+    say($("courses-status"), `« ${name} » n'a pas été retiré. ${explain(error)}`);
+  }
+}
+
+function renderCourses() {
+  const focused = document.activeElement?.closest?.("#aisles") ? document.activeElement.getAttribute("aria-label") : null;
+  const groups = groupByAisle(parseList(shownList()), aisles);
   const checked = new Set(JSON.parse(localStorage.getItem(checksKey(LIST)) ?? "[]"));
-  $("aisles").replaceChildren(...groups.flatMap(({ name, articles }, index) => {
+  $("aisles").replaceChildren(...groups.flatMap(({ name: aisle, articles }, index) => {
     const rows = articles.map((article) => {
-      const { key, name, total, parts } = article;
+      const { key, name, parts } = article;
       const box = checkbox(checked.has(key), (on) => {
         on ? checked.add(key) : checked.delete(key);
         localStorage.setItem(checksKey(LIST), JSON.stringify([...checked]));
       });
       const details = parts.map(({ amount, source }) => element("div", amount ? `${amount} : ${source}` : source));
-      const edit = element("button", total || "+");
-      edit.type = "button";
-      edit.setAttribute("aria-label", `Quantité de ${name} : ${total || "non précisée"}. Modifier`);
-      edit.setAttribute("aria-expanded", "false");
-      const row = element("tr", element("td", element("label", box, element("span", name))), element("td", edit), element("td", ...details));
-      edit.addEventListener("click", () => toggleEditor(row, edit, article));
-      return row;
+      const bin = iconButton($("bin").content.cloneNode(true), `Supprimer ${name}`, () => removeFromList(article));
+      bin.className = "bin";
+      return element("tr", element("td", element("label", box, element("span", name)), quantityControl(article)),
+        element("td", ...details), element("td", bin));
     });
-    const header = element("tr", ...["Article", "Total", "Pour"].map((text) => element("th", text)));
+    const header = element("tr", ...["Article", "Pour", ""].map((text) => element("th", text)));
     const table = element("table", element("colgroup", element("col"), element("col"), element("col")), element("thead", header), element("tbody", ...rows));
     // Column titles are read once; repeated for every aisle they would only be noise.
     if (index > 0) table.tHead.className = "unseen";
     table.className = "articles";
-    return [element("h2", name), table];
+    return [element("h2", aisle), table];
   }));
+  // The button just pressed was redrawn: keyboard and screen reader users stay on it.
+  if (focused) [...$("aisles").querySelectorAll("button, input")].find((el) => el.getAttribute("aria-label") === focused)?.focus();
   $("courses-empty").hidden = groups.length > 0;
   $("clear").hidden = groups.length === 0;
 }
@@ -282,8 +340,10 @@ async function openCourses() {
   const [list, known] = await Promise.all([readOptional(token(), LIST), readOptional(token(), AISLES)]);
   if (currentPath !== COURSES) return;
   aisles = parseAisles(known?.markdown ?? "");
-  renderCourses(list?.markdown ?? "");
+  savedList = list?.markdown ?? "";
+  renderCourses();
   say($("courses-status"), "");
+  savePending();
   document.title = "Liste de courses";
   show("courses");
   scrollTo(0, 0);
@@ -301,6 +361,7 @@ async function openRecipe(path) {
 }
 
 async function route() {
+  savePending();
   currentPath = decodeURIComponent(location.hash.slice(1)) || null;
   show(null);
   if (!token()) {
@@ -382,9 +443,9 @@ async function changeList(button, change, message, onSaved = () => "") {
   button.disabled = true;
   say($("courses-status"), "Enregistrement…");
   try {
-    const markdown = await updateList(token(), change, message);
+    await write(change, message);
     const note = onSaved() ?? "";
-    if (currentPath === COURSES) renderCourses(markdown);
+    if (currentPath === COURSES) renderCourses();
     say($("courses-status"), note);
   } catch (error) {
     say($("courses-status"), `La liste n'a pas changé. ${explain(error)}`);
@@ -405,13 +466,17 @@ $("article-form").addEventListener("submit", (event) => {
   };
   changeList(event.target.querySelector("button"), add, "article ajouté", () => {
     $("article").value = "";
-    return known ? `« ${text} » est déjà dans la liste. Touche son total pour changer la quantité.` : "";
+    return known ? `« ${text} » est déjà dans la liste. Change sa quantité sur sa ligne.` : "";
   });
 });
 
 $("clear").addEventListener("click", () => {
   if (!confirm("Vider toute la liste de courses ?")) return;
-  changeList($("clear"), () => EMPTY_LIST, "liste vidée", () => { localStorage.removeItem(checksKey(LIST)); });
+  changeList($("clear"), () => EMPTY_LIST, "liste vidée", () => {
+    localStorage.removeItem(checksKey(LIST));
+    pending.clear();
+    storePending();
+  });
 });
 
 // The draft survives a closed tab or a failed save.
