@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addItems, articleItems, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity, removeArticle, setQuantity,
+  addItems, articleItems, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity, removeArticle, restoreArticle, setQuantity,
   setStock, stepQuantity, stockOf,
 } from "../js/courses.js";
 import { shoppingLine } from "../js/scale.js";
@@ -212,4 +212,17 @@ test("a recipe named like the stock is still a recipe, and a removed article tak
   assert.equal(removeArticle(stocked, "oignon"), removeArticle(LISTED, "oignon"));
   assert.equal(setStock(removeArticle(LISTED, "oignon"), { id: "oignon", name: "oignons" }, { amounts: [["", 2]], unmeasured: 0 }),
     removeArticle(LISTED, "oignon"));
+});
+
+test("undoing gives an article back exactly what it had, in its place, and leaves the others alone", () => {
+  const before = have(LISTED, "oignon", "1");
+  const items = articleItems(before, "oignon");
+  const changes = [setQuantity(before, find(before, "oignon"), { amount: 9, unit: "" }), have(before, "oignon"), removeArticle(before, "oignon")];
+  for (const changed of changes) {
+    const undone = restoreArticle(addItems(changed, [{ text: "2 pommes", source: "Tarte" }]), "oignon", items);
+    assert.deepEqual(articleItems(undone, "oignon"), items);
+    assert.equal(removeArticle(undone, "oignon"), addItems(removeArticle(before, "oignon"), [{ text: "2 pommes", source: "Tarte" }]));
+  }
+  assert.equal(restoreArticle(changes[0], "oignon", items).split("\n")[2], "- 2 oignons · Potage");
+  assert.equal(restoreArticle(addItems(LISTED, [{ text: "Lessive" }]), "lessive", []), LISTED);
 });

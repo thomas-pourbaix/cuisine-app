@@ -17,9 +17,11 @@ export function parseList(markdown) {
   });
 }
 
+const clean = (text) => text.replace(/\s+/g, " ").replaceAll("·", "-").trim();
+const toLine = ({ text, source }) => `- ${clean(text)}${source ? SOURCE + clean(source) : ""}`;
+
 export function addItems(markdown, items) {
-  const clean = (text) => text.replace(/\s+/g, " ").replaceAll("·", "-").trim();
-  const lines = items.map(({ text, source }) => `- ${clean(text)}${source ? SOURCE + clean(source) : ""}`);
+  const lines = items.map(toLine);
   const base = (markdown.trim() ? markdown : EMPTY_LIST).trimEnd();
   const gap = /^[-*] /.test(base.split("\n").at(-1)) ? "\n" : "\n\n";
   return `${base}${gap}${lines.join("\n")}\n`;
@@ -241,6 +243,15 @@ export const articleItems = (markdown, id) =>
   parseList(markdown.split("\n").filter((line) => idOf(line) === id).join("\n"));
 
 export const removeArticle = (markdown, id) => markdown.split("\n").filter((line) => idOf(line) !== id).join("\n");
+
+// Gives an article back the exact lines it had, none meaning that it was not there. Others are untouched.
+export function restoreArticle(markdown, id, items) {
+  const lines = markdown.split("\n");
+  const index = lines.findIndex((line) => idOf(line) === id);
+  if (index === -1) return items.length ? addItems(markdown, items) : markdown;
+  const others = (part) => part.filter((line) => idOf(line) !== id);
+  return [...lines.slice(0, index), ...items.map(toLine), ...others(lines.slice(index))].join("\n");
+}
 
 // "2 oignons", "250 g de lentilles", "160 g d'huile".
 function withQuantity(name, amount, unit, written) {
