@@ -14,7 +14,7 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
   nearest 5 for g, cl and ml (nearest 1 below 10), to the nearest 0.05 for kg and l.
 - A shopping list lives in `courses.md`, one bullet per article: `- 2 oignons · Recipe`. A recipe adds its ingredients
   there, at the chosen quantity, rounded. The page sums the same ingredient and shows what each share is for.
-  Pressing a share attaches it to something else: a name already in the list, a dish planned this week, a recipe, or nothing
+  Pressing a share attaches it to something else: a name shared by several articles, a dish planned this week, a recipe, or nothing
   (by hand). Attached to a planned dish, it leaves the list with that dish.
   One ingredient is one line, with or without a quantity; a count and a weight are shown side by side.
   Adding an article by hand never repeats one already listed. Its quantity is changed on its line; the difference with

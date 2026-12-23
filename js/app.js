@@ -466,23 +466,23 @@ function quantityControl(article) {
   return control;
 }
 
-// What an article can be for: what the list already names, then the meals of the week, then the recipes.
+// What an article can be for: names shared by several articles, then the meals of the week, then the recipes.
+// A name used once is a remark about that article: it is offered there only.
 function fillChoices(select) {
   const current = select.value || select.dataset.source;
   const seen = new Set([""]);
-  const group = (label, choices) => {
+  const group = (choices) => {
     const options = choices.filter(([source]) => !seen.has(source) && seen.add(source)).map(([source, text]) => new Option(text, source));
-    const result = element("optgroup", ...options);
-    result.label = label;
-    return options.length ? [result] : [];
+    return options.length ? [document.createElement("hr"), ...options] : [];
   };
-  const withMeal = (title, key) => `${title} (${mealName(key)})`;
-  const listed = listArticles().flatMap(({ articles }) => articles).flatMap(({ origins }) => origins).filter(Boolean)
+  const withMeal = (title, key) => `${title} (${shortDay(key.split(" ")[0])} ${key.split(" ")[1]})`;
+  const origins = listArticles().flatMap(({ articles }) => articles).flatMap((article) => article.origins).filter(Boolean);
+  const listed = origins.filter(({ source }) => source === current || origins.filter((other) => other.source === source).length > 1)
     .map(({ label, source }) => [source, source === label ? label : withMeal(label, source.slice(label.length + 2, -1))]);
   const planned = nextDays(localDate(), 7).flatMap((day) => SLOTS.map((slot) => `${day} ${slot}`))
     .flatMap((key) => shownMeal(key).dishes.map(({ title }) => [mealSource(title, key), withMeal(title, key)]));
-  select.replaceChildren(new Option("À la main", ""), ...group("Déjà dans la liste", listed), ...group("Menus de la semaine", planned),
-    ...group("Recettes", [...recipes.values()].map(({ title }) => [title, title])));
+  select.replaceChildren(new Option("À la main", ""), ...group(listed), ...group(planned),
+    ...group([...recipes.values()].map(({ title }) => [title, title])));
   select.value = current;
 }
 
