@@ -504,10 +504,11 @@ async function loadChoices() {
 function shareLine(article, index) {
   const { name, parts, origins } = article;
   const { amount, source } = parts[index];
-  // The quantity is already on the line above when there is a single share.
   const line = element("div", element("span", source));
   line.className = "share";
-  if (amount && parts.length > 1) {
+  // Quantities are shown when they explain the total: 5 + 1, a reduction, some in stock. One packet for two dishes
+  // has nothing to explain. Without one among others, the room is kept: names stay aligned.
+  if (parts.filter((part, other) => part.amount || !origins[other]).length > 1) {
     const pill = element("strong", amount);
     pill.className = "pill";
     line.prepend(pill);
