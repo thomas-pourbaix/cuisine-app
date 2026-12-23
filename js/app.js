@@ -505,10 +505,16 @@ function shareLine(article, index) {
   const { name, parts, origins } = article;
   const { amount, source } = parts[index];
   // The quantity is already on the line above when there is a single share.
-  const line = element("div", element("span", amount && parts.length > 1 ? `${amount} : ${source}` : source));
+  const line = element("div", element("span", source));
+  line.className = "share";
+  if (amount && parts.length > 1) {
+    const pill = element("strong", amount);
+    pill.className = "pill";
+    line.prepend(pill);
+  }
   const origin = origins[index];
   if (!origin) return line;
-  line.className = "share";
+  line.classList.add("choice");
   const select = document.createElement("select");
   select.dataset.source = origin.source;
   select.setAttribute("aria-label", `Pour quel plat : ${name}${index ? ` (${index + 1})` : ""}`);
