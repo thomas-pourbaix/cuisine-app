@@ -256,3 +256,17 @@ test("a reduction cannot be attached", () => {
   const [{ articles: [onion] }] = groupByAisle(parseList("- 2 oignons · Potage\n- moins 1 oignon\n"), aisles);
   assert.deepEqual(onion.origins, [{ label: "Potage", source: "Potage" }, null]);
 });
+
+test("an article for a single thing keeps a single share when its quantity changes", () => {
+  const set = (markdown, text) => setQuantity(markdown, { id: "mozzarella", name: "mozzarella" }, parseQuantity(text));
+  const once = set("- Mozzarella · Noël\n- Pain\n", "200 g");
+  assert.equal(once, "- 200 g de mozzarella · Noël\n- Pain\n");
+  assert.equal(set(once, "150 g"), "- 150 g de mozzarella · Noël\n- Pain\n");
+  // What was written apart by an earlier version is absorbed.
+  assert.equal(set("- Mozzarella · Noël\n- 200 g de mozzarella\n", "250 g"), "- 250 g de mozzarella · Noël\n");
+  // The quantity is what is left to buy: the stock comes on top of it.
+  const stocked = set("- 200 g de mozzarella · Noël\n- moins 50 g de mozzarella · en stock\n", "100 g");
+  assert.deepEqual(rows(stocked)[0].slice(2), ["100 g", "150 g Noël + 50 g en stock"]);
+  // Two things: nobody can tell which one it is for.
+  assert.equal(rows(set("- Mozzarella · Noël\n- Mozzarella · Pizza\n", "200 g"))[0][3], "Noël + Pizza + 200 g à la main");
+});

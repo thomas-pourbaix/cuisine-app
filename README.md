@@ -17,8 +17,9 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
   Pressing a share attaches it to something else: a name shared by several articles, a dish planned this week, a recipe, or nothing
   (by hand). Attached to a planned dish, it leaves the list with that dish.
   One ingredient is one line, with or without a quantity; a count and a weight are shown side by side.
-  Adding an article by hand never repeats one already listed. Its quantity is changed on its line; the difference with
-  the recipes is written without a source: `- 1 oignon`, or `- moins 1 oignon`.
+  Adding an article by hand never repeats one already listed. Its quantity is changed on its line. For a single
+  thing, that thing carries the whole quantity: `- 200 g de mozzarella · Noël`. For several, or a planned dish whose recipe
+  gives a quantity, the difference is written without a source: `- 1 oignon`, or `- moins 1 oignon`.
   While it is typed, buttons under the field show the units (pieces, g, kg, cl, l). They correct the unit, without converting.
 - A meal plan lives in `menus.md`: seven days from today, lunch and dinner, one `## 2026-12-23 soir (4 personnes)` section
   per meal and one bullet per dish, a recipe or free text. The shopping list follows it: ingredients carry their meal,

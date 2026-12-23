@@ -375,18 +375,29 @@ export function setStock(markdown, { id, name }, have) {
   return texts.length ? addItems(rest, texts.map((text) => ({ text: `moins ${text}`, source: IN_STOCK }))) : rest;
 }
 
-// Makes the total of an article the given quantity. Recipe and stock lines are kept: the difference goes to the
-// lines without a source, so each recipe's share stays visible.
+// The one thing an article is for, when it can carry the whole quantity. A planned dish keeps the share its recipe
+// measures, so the list can still follow the meal.
+function soleSource(items) {
+  const asked = items.filter((item) => item.source && !readItem(item).stock);
+  const [source, ...others] = new Set(asked.map((item) => item.source));
+  if (!source || others.length) return null;
+  return MEAL.test(source) && asked.some((item) => readItem(item).amount !== null) ? null : source;
+}
+
+// Makes the total of an article the given quantity. For a single thing, that thing carries it all. Otherwise the
+// difference goes to a line without a source, so each recipe's share stays visible. Stock lines are kept.
 export function setQuantity(markdown, { id, name, weight }, target) {
   const lines = markdown.split("\n");
   // Removed meanwhile, from another device: a late change does not bring it back.
-  if (!lines.some((line) => idOf(line) === id)) return markdown;
+  const first = lines.findIndex((line) => idOf(line) === id);
+  if (first === -1) return markdown;
+  const sole = soleSource(articleItems(markdown, id));
   const difference = new Map([[target.unit, target.amount]]);
-  const byHand = [];
+  const replaced = new Set();
   lines.forEach((line, index) => {
     if (idOf(line) !== id) return;
     const [item] = parseList(line);
-    if (!item.source) return byHand.push(index);
+    if (!item.source || item.source === sole) return replaced.add(index);
     const { amount: read, unit, stock } = readItem(item);
     if (read === null) return;
     const amount = stock ? -read : read;
@@ -394,10 +405,12 @@ export function setQuantity(markdown, { id, name, weight }, target) {
     if (target.unit === "g" && unit === "" && weight) addTo(difference, "g", -amount * weight);
     else addTo(difference, unit, -amount);
   });
-  const items = [...difference].filter(([, amount]) => !isZero(amount)).map(([unit, amount]) => {
+  const written = [...difference].filter(([, amount]) => !isZero(amount)).map(([unit, amount]) => {
     const size = Math.abs(amount);
-    return { text: `${amount < 0 ? "moins " : ""}${withQuantity(name, size, unit, formatAmount(size, unit))}`, source: "" };
+    const text = `${amount < 0 ? "moins " : ""}${withQuantity(name, size, unit, formatAmount(size, unit))}`;
+    return toLine({ text, source: sole ?? "" });
   });
-  const rest = lines.filter((_, index) => !byHand.includes(index)).join("\n");
-  return items.length ? addItems(rest, items) : rest;
+  // Written where the article was, after the shares that are kept: it does not move on the screen.
+  const kept = lines.filter((line, index) => idOf(line) === id && !replaced.has(index));
+  return lines.flatMap((line, index) => (index === first ? [...kept, ...written] : idOf(line) === id ? [] : [line])).join("\n");
 }
