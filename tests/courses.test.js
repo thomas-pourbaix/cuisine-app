@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   addItems, articleItems, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity, removeArticle, restoreArticle, setQuantity,
-  setStock, stepQuantity, stockOf,
+  setStock, stepQuantity, stockOf, withUnit, writtenUnit,
 } from "../js/courses.js";
 import { shoppingLine } from "../js/scale.js";
 
@@ -225,4 +225,14 @@ test("undoing gives an article back exactly what it had, in its place, and leave
   }
   assert.equal(restoreArticle(changes[0], "oignon", items).split("\n")[2], "- 2 oignons · Potage");
   assert.equal(restoreArticle(addItems(LISTED, [{ text: "Lessive" }]), "lessive", []), LISTED);
+});
+
+test("a unit button corrects the unit and keeps the number", () => {
+  const cases = [["500", "g", "500 g"], ["500 g", "kg", "500 kg"], ["1,5 kg", "", "1,5"], ["≈ 2,2 kg", "g", "2,2 g"], ["½", "l", "0,5 l"]];
+  for (const [text, unit, expected] of cases) assert.equal(plain(withUnit(text, unit)), expected, text);
+  for (const text of ["", "beaucoup", "2 + 1,6 kg"]) assert.equal(withUnit(text, "g"), null, text);
+});
+
+test("the unit shown is the written one", () => {
+  for (const [text, unit] of [["1,5 kg", "kg"], ["500", ""], ["10 cl", "cl"], ["", null], ["2 + 1,6 kg", null]]) assert.equal(writtenUnit(text), unit, text);
 });

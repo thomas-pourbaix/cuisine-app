@@ -3,6 +3,7 @@ import DOMPurify from "../vendor/purify.js";
 import {
   addItems, articleItems, changedArticles, EMPTY_LIST, formatStock, groupByAisle, hasArticle, hasSource, idOfText, isEnough,
   mealSource, parseAisles, parseList, parseQuantity, restoreArticle, setMealItems, setQuantity, setStock, stepQuantity, stockOf,
+  UNIT_CHOICES, withUnit, writtenUnit,
 } from "./courses.js";
 import { addNote, AISLES, LIST, listRecipes, MENUS, readOptional, readRecipe, updateList, updateMenus } from "./github.js";
 import { mealName, nextDays, readMeal, setMeal, shortDay, SLOTS } from "./menus.js";
@@ -402,7 +403,10 @@ function iconButton(content, label, onPress) {
 function quantityControl(article) {
   const { name, total } = article;
   const current = parseQuantity(total);
+  // The unit of a number typed without one: the one shown, until another is pressed.
+  let unit = writtenUnit(total) ?? "";
   const field = document.createElement("input");
+  const read = () => parseQuantity(field.value, unit && `1 ${unit}`);
   field.type = "text";
   field.value = total;
   field.autocomplete = "off";
@@ -410,22 +414,52 @@ function quantityControl(article) {
   field.setAttribute("aria-label", `Quantité de ${name}`);
   field.addEventListener("focus", () => field.select());
   field.addEventListener("keydown", (event) => { if (event.key === "Enter") field.blur(); });
+  field.addEventListener("input", () => markUnit());
+  // Not "change", which does not see a unit written by a button.
   // Leaving the field may be a press on another button: redrawing at once would swallow that press.
-  field.addEventListener("change", () => {
-    const target = parseQuantity(field.value, total);
+  field.addEventListener("blur", () => {
+    if (field.value === total) return;
+    const target = read();
     if (target && target.amount > 0) return changeQuantity(article, target, 200);
     field.value = total;
     say($("courses-status"), "Quantité non comprise. Écris par exemple 3, 160 g ou 1,5 l.");
   });
   const step = (direction) => () => {
-    const typed = parseQuantity(field.value, total) ?? current;
+    const typed = read() ?? current;
     changeQuantity(article, typed ? stepQuantity(typed, direction) : { amount: 1, unit: "" });
   };
   const less = iconButton("−", `Diminuer ${name}`, step(-1));
   const more = iconButton("+", `Augmenter ${name}`, step(1));
   less.disabled = !current || current.amount <= 1;
+
+  const choices = UNIT_CHOICES.map((choice) => {
+    const button = element("button", choice || "pièces");
+    button.type = "button";
+    // The keyboard types the unit: Tab still goes from the field to the next button.
+    button.tabIndex = -1;
+    // The field keeps the focus, hence the units stay shown and the phone keyboard open.
+    button.addEventListener("mousedown", (event) => event.preventDefault());
+    button.addEventListener("click", () => {
+      unit = choice;
+      const text = withUnit(field.value, unit);
+      // Without a number yet, the unit waits for it.
+      text ? field.value = text : field.select();
+      markUnit();
+    });
+    return button;
+  });
+  function markUnit() {
+    const shown = writtenUnit(field.value) || unit;
+    choices.forEach((button, index) => button.setAttribute("aria-pressed", String(UNIT_CHOICES[index] === shown)));
+  }
+  markUnit();
+  const units = element("div", ...choices);
+  units.className = "units";
+  units.setAttribute("role", "group");
+  units.setAttribute("aria-label", `Unité de ${name}`);
+
   // "2 + 1,6 kg" has no single number to step: only typing says which one is meant.
-  const control = !current && total ? element("div", field) : element("div", less, field, more);
+  const control = !current && total ? element("div", field, units) : element("div", less, field, more, units);
   control.className = "steps";
   return control;
 }

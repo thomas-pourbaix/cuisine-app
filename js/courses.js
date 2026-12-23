@@ -176,6 +176,18 @@ export function parseQuantity(text, shown = "") {
   return quantity && { amount: quantity.amount, unit: quantity.unit };
 }
 
+// The units offered next to the quantity field, "" being a count. Others can still be typed.
+export const UNIT_CHOICES = ["", "g", "kg", "cl", "l"];
+
+// The unit as written, "kg" where parseQuantity gives g. Null when the text is not one quantity.
+export const writtenUnit = (text) => (parseQuantity(text) ? findQuantity(text).unit.toLowerCase() : null);
+
+// "500" in g is "500 g", "500 g" in kg is "500 kg": the unit is corrected, not converted. Null without one quantity.
+export function withUnit(text, unit) {
+  if (!parseQuantity(text)) return null;
+  return `${formatNumber(findQuantity(text).numbers[0], 2)} ${unit}`.trim();
+}
+
 // One press on − or +: 1 for a count, a step that suits the amount for a weight or a volume.
 export function stepQuantity({ amount, unit }, direction) {
   const reference = direction < 0 ? amount - 0.001 : amount;
