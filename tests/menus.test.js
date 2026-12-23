@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EMPTY_MEAL, mealName, nextDays, readMeal, setMeal } from "../js/menus.js";
 import {
-  addItems, changedArticles, groupByAisle, mealSource, moveShare, parseList, setMealItems, setQuantity, setStock,
+  addItems, changedArticles, groupByAisle, mealSource, moveShare, parseList, setMealItems, setNote, setQuantity, setStock,
 } from "../js/courses.js";
 
 const potage = { title: "Potage", path: "recettes/potage.md", factor: 1 };
@@ -97,4 +97,10 @@ test("what is attached to a planned dish follows it", () => {
   // A quantity given to an ingredient the recipe does not measure outlives a resized meal.
   const salted = moveShare(addItems(planned, [{ text: "20 g de sel", source: "" }]), { id: "sel", from: "à la main", to: source });
   assert.equal(buy(setMealItems(salted, TUESDAY, [dish(TUESDAY, ["4 oignons", "sel"])])).sel, "20 g");
+});
+
+test("a note outlives a resized meal and leaves with a removed one", () => {
+  const noted = setNote(planned, { id: "oignon", name: "oignons" }, "rouges");
+  assert.match(setMealItems(noted, TUESDAY, [dish(TUESDAY, ["4 oignons", "sel"])]), /oignons : rouges · note/);
+  assert.equal(setMealItems(noted, TUESDAY, []), start);
 });

@@ -17,6 +17,7 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
   Pressing a share attaches it to something else: a name shared by several articles, a dish planned this week, a recipe, or nothing
   (by hand). Attached to a planned dish, it leaves the list with that dish.
   One ingredient is one line, with or without a quantity; a count and a weight are shown side by side.
+  The pencil adds a note to an article, written as `- Gâteaux apéro : sans sésame · note`. It leaves the list with the article.
   Adding an article by hand never repeats one already listed. Its quantity is changed on its line. For a single
   thing, that thing carries the whole quantity: `- 200 g de mozzarella · Noël`. For several, or a planned dish whose recipe
   gives a quantity, the difference is written without a source: `- 1 oignon`, or `- moins 1 oignon`.

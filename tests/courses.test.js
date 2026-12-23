@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addItems, articleItems, groupByAisle, hasArticle, moveShare, parseAisles, parseList, parseQuantity, removeArticle, restoreArticle, setQuantity,
+  addItems, articleItems, groupByAisle, hasArticle, moveShare, parseAisles, parseList, parseQuantity, removeArticle, restoreArticle, setNote, setQuantity,
   setStock, stepQuantity, stockOf, withUnit, writtenUnit,
 } from "../js/courses.js";
 import { shoppingLine } from "../js/scale.js";
@@ -269,4 +269,20 @@ test("an article for a single thing keeps a single share when its quantity chang
   assert.deepEqual(rows(stocked)[0].slice(2), ["100 g", "150 g Noël + 50 g en stock"]);
   // Two things: nobody can tell which one it is for.
   assert.equal(rows(set("- Mozzarella · Noël\n- Mozzarella · Pizza\n", "200 g"))[0][3], "Noël + Pizza + 200 g à la main");
+});
+
+test("a note stays with its article and asks for nothing", () => {
+  const cake = { id: "gateau apero", name: "Gâteaux apéro" };
+  const article = (markdown) => groupByAisle(parseList(markdown), aisles).flatMap(({ articles }) => articles)[0];
+  const noted = setNote("- 2 Gâteaux apéro · Noël\n- Pain\n", cake, " sans sésame : vérifier · bio ");
+  assert.equal(noted, "- 2 Gâteaux apéro · Noël\n- Gâteaux apéro : sans sésame : vérifier - bio · note\n- Pain\n");
+  const { note, total, parts, key } = article(noted);
+  assert.deepEqual([note, total, parts.length], ["sans sésame : vérifier - bio", "2", 1]);
+  // A ticked article stays ticked when a note is added.
+  assert.equal(key, article("- 2 Gâteaux apéro · Noël\n").key);
+  const more = moveShare(setQuantity(noted, cake, parseQuantity("3")), { id: cake.id, from: "Noël", to: "Apéro" });
+  assert.deepEqual([article(more).note, article(more).total, article(more).parts], [note, "3", [{ amount: "3", source: "Apéro" }]]);
+  assert.equal(setNote(noted, cake, ""), "- 2 Gâteaux apéro · Noël\n- Pain\n");
+  assert.equal(removeArticle(noted, cake.id), "- Pain\n");
+  assert.equal(setNote("- Pain\n", cake, "trop tard"), "- Pain\n");
 });

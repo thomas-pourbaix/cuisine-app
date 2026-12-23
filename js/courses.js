@@ -58,7 +58,12 @@ function parseArticle(text) {
 
 // "- moins 2 oignons · en stock": what the shopper already has. "moins" tells it from a recipe of that name.
 const TAKEN_OFF = /^moins\s+/i;
+// "- Gâteaux apéro : sans sésame · note": a remark on an article, which asks for nothing.
+const NOTE = "note";
+const NOTE_TEXT = /^(.+?) : (.+)$/;
 function readItem({ text, source }) {
+  const remark = source === NOTE && text.match(NOTE_TEXT);
+  if (remark) return { name: remark[1], amount: null, unit: "", stock: false, note: remark[2] };
   const stock = source === IN_STOCK && TAKEN_OFF.test(text);
   return { ...parseArticle(stock ? text.replace(TAKEN_OFF, "") : text), stock };
 }
@@ -202,12 +207,16 @@ export function stepQuantity({ amount, unit }, direction) {
 export function groupByAisle(items, aisles) {
   const articles = new Map();
   for (const item of items) {
-    const { name, amount, unit, stock } = readItem(item);
+    const { name, amount, unit, stock, note } = readItem(item);
     const id = articleId(name);
     if (!articles.has(id)) {
-      articles.set(id, { id, name, sources: new Map(), written: new Map(), needed: new Map(), had: new Map(), need: 0, have: 0 });
+      articles.set(id, { id, name, sources: new Map(), written: new Map(), needed: new Map(), had: new Map(), need: 0, have: 0, note: "" });
     }
     const article = articles.get(id);
+    if (note) {
+      article.note = note;
+      continue;
+    }
     if (amount === null) article[stock ? "have" : "need"] += 1;
     else addTo(stock ? article.had : article.needed, unit, amount);
     if (stock) continue;
@@ -219,7 +228,7 @@ export function groupByAisle(items, aisles) {
     if (amount !== null) addTo(article.sources.get(label), unit, amount);
   }
   const groups = new Map([...aisles.map((aisle) => aisle.name), UNSORTED].map((name) => [name, []]));
-  for (const { id, name, sources, written, needed, had, ...unmeasured } of articles.values()) {
+  for (const { id, name, sources, written, needed, had, note, ...unmeasured } of articles.values()) {
     if (!sources.size) continue;
     const { aisle, weight } = findKnown(name, aisles);
     const need = { amounts: [...needed], unmeasured: unmeasured.need };
@@ -244,6 +253,7 @@ export function groupByAisle(items, aisles) {
       total,
       parts,
       origins,
+      note,
       need,
       needTotal: formatTotal(needed, weight),
       have,
@@ -261,7 +271,10 @@ const idOf = (line) => {
 
 export const idOfText = (text) => idOf(`- ${text}`);
 
-export const hasArticle = (markdown, text) => markdown.split("\n").some((line) => idOf(line) === idOfText(text));
+const isNote = (line) => parseList(line).some((item) => readItem(item).note);
+
+export const hasArticle = (markdown, text) =>
+  markdown.split("\n").some((line) => idOf(line) === idOfText(text) && !isNote(line));
 
 export const articleItems = (markdown, id) =>
   parseList(markdown.split("\n").filter((line) => idOf(line) === id).join("\n"));
@@ -282,7 +295,7 @@ export function restoreArticle(markdown, id, items) {
 export function moveShare(markdown, { id, from, to }) {
   const read = (line) => {
     const [item] = idOf(line) === id ? parseList(line) : [];
-    return item && !readItem(item).stock ? { ...item, measured: readItem(item).amount !== null } : null;
+    return item && !readItem(item).stock && !readItem(item).note ? { ...item, measured: readItem(item).amount !== null } : null;
   };
   const lines = markdown.split("\n").map((line) => {
     const item = read(line);
@@ -336,19 +349,19 @@ export function setMealItems(markdown, meal, dishes) {
   return [...new Set(mine.map(idOf))].reduce(dropVoidReduction, updated);
 }
 
-// "moins 1 oignon" means nothing once no recipe asks for onions any more.
+// "moins 1 oignon" means nothing once no recipe asks for onions any more, and neither does a note about them.
 function dropVoidReduction(markdown, id) {
   const sums = new Map();
   let unmeasured = false;
   for (const item of articleItems(markdown, id)) {
-    const { amount, unit, stock } = readItem(item);
-    if (stock) continue;
+    const { amount, unit, stock, note } = readItem(item);
+    if (stock || note) continue;
     if (amount === null) unmeasured = true;
     else addTo(sums, unit, amount);
   }
   if (unmeasured || [...sums.values()].some((amount) => amount > 0.001)) return markdown;
   const isReduction = ({ text, source }) => !source && TAKEN_OFF.test(text);
-  return markdown.split("\n").filter((line) => !(idOf(line) === id && parseList(line).some(isReduction))).join("\n");
+  return markdown.split("\n").filter((line) => !(idOf(line) === id && (isNote(line) || parseList(line).some(isReduction)))).join("\n");
 }
 
 // "2 oignons", "250 g de lentilles", "160 g d'huile".
@@ -375,10 +388,19 @@ export function setStock(markdown, { id, name }, have) {
   return texts.length ? addItems(rest, texts.map((text) => ({ text: `moins ${text}`, source: IN_STOCK }))) : rest;
 }
 
+// Replaces the note of an article, an empty text removing it. Written after its other lines.
+export function setNote(markdown, { id, name }, text) {
+  const lines = markdown.split("\n").filter((line) => !(idOf(line) === id && isNote(line)));
+  const last = lines.findLastIndex((line) => idOf(line) === id);
+  // Removed meanwhile, from another device: its note is of no use.
+  if (last !== -1 && clean(text)) lines.splice(last + 1, 0, toLine({ text: `${name.replace(/\s*:\s*/g, " ")} : ${text}`, source: NOTE }));
+  return lines.join("\n");
+}
+
 // The one thing an article is for, when it can carry the whole quantity. A planned dish keeps the share its recipe
 // measures, so the list can still follow the meal.
 function soleSource(items) {
-  const asked = items.filter((item) => item.source && !readItem(item).stock);
+  const asked = items.filter((item) => item.source && !readItem(item).stock && !readItem(item).note);
   const [source, ...others] = new Set(asked.map((item) => item.source));
   if (!source || others.length) return null;
   return MEAL.test(source) && asked.some((item) => readItem(item).amount !== null) ? null : source;

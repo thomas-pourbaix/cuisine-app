@@ -56,12 +56,15 @@ legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
 .articles button:disabled { color: var(--ink); background: var(--panel); border-style: dashed; }
 .articles .bin { width: 100%; background: transparent; border-color: transparent; }
 .articles .bin svg { display: block; margin: auto; }
-.articles .shares { grid-column: 1 / -1; padding: 2px 0 0 36px; }
-.share { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
+.articles .shares { grid-column: 1 / 3; padding: 2px 0 0 36px; }
+.share { position: relative; display: flex; align-items: center; gap: 8px; min-height: 40px; }
 .share span { text-decoration: underline; text-underline-offset: 4px; }
-.share::after { content: "▾"; flex: none; width: 40px; text-align: center; color: var(--accent); }
+.share::after { content: "▾"; flex: none; color: var(--accent); }
 .share select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 1rem; cursor: pointer; }
-.share:has(select:focus-visible) { outline: 3px solid var(--accent); border-radius: 4px; }
+.share:has(select:focus-visible) { outline: 2px solid var(--accent); border-radius: 4px; }
+.remark { margin: 4px 0; padding-left: 10px; border-left: 4px solid var(--accent); text-align: left; }
+.articles .remark-field { width: 100%; height: 44px; margin: 4px 0; padding: 0 8px; font: inherit; color: var(--ink); background: #fff;
+  border: 1px solid var(--accent); border-radius: 8px; }
 .steps { display: flex; gap: 2px; }
 .steps button { flex: none; font-size: 1.4rem; }
 .articles .steps input { flex: 1; width: 0; height: 44px; padding: 0 2px; text-align: center; font-size: 1rem; font-weight: bold; }

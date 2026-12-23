@@ -2,7 +2,7 @@ import { marked } from "../vendor/marked.js";
 import DOMPurify from "../vendor/purify.js";
 import {
   addItems, articleItems, changedArticles, EMPTY_LIST, formatStock, groupByAisle, hasArticle, hasSource, idOfText, isEnough,
-  mealSource, moveShare, parseAisles, parseList, parseQuantity, restoreArticle, setMealItems, setQuantity, setStock, stepQuantity, stockOf,
+  mealSource, moveShare, parseAisles, parseList, parseQuantity, restoreArticle, setMealItems, setNote, setQuantity, setStock, stepQuantity, stockOf,
   UNIT_CHOICES, withUnit, writtenUnit,
 } from "./courses.js";
 import { addNote, AISLES, LIST, listRecipes, MENUS, readOptional, readRecipe, updateList, updateMenus } from "./github.js";
@@ -255,6 +255,7 @@ function applyChange(markdown, change) {
   if (change.dishes) return setMealItems(markdown, change.meal, change.dishes);
   if (change.items) return restoreArticle(markdown, change.id, change.items);
   if (change.from) return moveShare(markdown, change);
+  if (change.note !== undefined) return setNote(markdown, change, change.note);
   return change.target ? setQuantity(markdown, change, change.target) : setStock(markdown, change, change.have);
 }
 
@@ -267,13 +268,15 @@ const storePending = () => localStorage.setItem(PENDING, JSON.stringify(pending)
 
 const storeInventory = () => localStorage.setItem(INVENTORY, JSON.stringify([...inventory]));
 
+const kindOf = (change) => ["items", "dishes", "from", "note", "target"].find((kind) => change[kind] !== undefined) ?? "have";
+
 // A quantity to buy depends on the stock known at that time: only the article's latest change can be replaced.
 function addPending(change) {
   // The whole article is given: whatever was waiting for it no longer counts.
   if (change.items) pending = pending.filter(({ id }) => id !== change.id);
   const last = pending.findLast(({ id }) => id === change.id);
   // Changes to a meal build on each other: all are kept, in order.
-  const replaced = last && !last.items && !last.dishes && !last.from && !change.from && Boolean(last.target) === Boolean(change.target);
+  const replaced = last && ["target", "have", "note"].includes(kindOf(change)) && kindOf(last) === kindOf(change);
   pending = replaced ? pending.map((other) => (other === last ? change : other)) : [...pending, change];
   storePending();
 }
@@ -371,7 +374,8 @@ async function saveList() {
     names(({ items }) => items?.length)];
   const message = [changed && `quantité modifiée (${changed})`, removed && `retiré (${removed})`,
     restored && `annulation (${restored})`, names(({ from }) => from) && `rattaché (${names(({ from }) => from)})`,
-    batch.some(({ dishes }) => dishes) && "menus", batch.some(({ target, items, dishes, from }) => !target && !items && !dishes && !from) && "inventaire"];
+    names(({ note }) => note !== undefined) && `note (${names(({ note }) => note !== undefined)})`,
+    batch.some(({ dishes }) => dishes) && "menus", batch.some((change) => kindOf(change) === "have") && "inventaire"];
   try {
     await write((markdown) => applyPending(markdown, batch), message.filter(Boolean).join(", "));
     pending = pending.filter((change) => !batch.includes(change));
@@ -512,6 +516,52 @@ function shareLine(article, index) {
   select.addEventListener("change", () => attach(article, origin.label, select.value));
   line.append(select);
   return line;
+}
+
+function changeNote({ id, name }, note) {
+  record(listEntry([{ id, name }]));
+  addPending({ id, name, note });
+  // Leaving the field may be a press on another button: redrawing at once would swallow that press.
+  setTimeout(() => { if (currentPath === COURSES && !takingStock) renderCourses(); }, 200);
+  saveSoon();
+}
+
+// The note under an article, and the button that opens it. The button stays: pressing it again changes the note.
+function noteControls(article) {
+  const { name, note } = article;
+  const text = element("p", note);
+  text.className = "remark";
+  text.hidden = !note;
+  const field = document.createElement("input");
+  field.type = "text";
+  field.className = "remark-field";
+  field.hidden = true;
+  field.autocomplete = "off";
+  field.enterKeyHint = "done";
+  field.placeholder = "Marque, magasin, à vérifier…";
+  field.setAttribute("aria-label", `Note sur ${name}`);
+  const close = () => {
+    field.hidden = true;
+    text.hidden = !text.textContent;
+  };
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") field.value = note;
+    if (event.key === "Enter" || event.key === "Escape") field.blur();
+  });
+  field.addEventListener("blur", () => {
+    const typed = field.value.replace(/\s+/g, " ").trim();
+    text.textContent = typed;
+    close();
+    if (typed !== note) changeNote(article, typed);
+  });
+  const button = iconButton($("pencil").content.cloneNode(true), `${note ? "Modifier" : "Ajouter"} la note : ${name}`, () => {
+    field.value = note;
+    text.hidden = true;
+    field.hidden = false;
+    field.focus();
+  });
+  button.className = "bin";
+  return { button, lines: [text, field] };
 }
 
 function attach({ id, name, key }, from, to) {
@@ -667,8 +717,10 @@ function renderCourses() {
       bin.className = "bin";
       const line = element("li", element("label", box, element("span", name)), quantityControl(article), bin);
       const shares = element("div", ...parts.map((_, index) => shareLine(article, index)));
+      const { button, lines: remark } = noteControls(article);
+      shares.append(...remark);
       shares.className = "shares";
-      line.append(shares);
+      line.append(shares, button);
       return line;
     });
     const list = element("ul", ...lines);
