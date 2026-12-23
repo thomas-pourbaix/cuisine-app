@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EMPTY_MEAL, mealName, nextDays, readMeal, setMeal } from "../js/menus.js";
 import {
-  addItems, changedArticles, groupByAisle, mealSource, parseList, setMealItems, setQuantity, setStock,
+  addItems, changedArticles, groupByAisle, mealSource, moveShare, parseList, setMealItems, setQuantity, setStock,
 } from "../js/courses.js";
 
 const potage = { title: "Potage", path: "recettes/potage.md", factor: 1 };
@@ -87,4 +87,14 @@ test("a recipe that cannot be read leaves its lines alone", () => {
 test("only the articles a meal touches are reported as changed", () => {
   assert.deepEqual(changedArticles(start, planned).map(({ id }) => id).sort(), ["lentille", "oignon", "sel"]);
   assert.deepEqual(changedArticles(planned, planned), []);
+});
+
+test("what is attached to a planned dish follows it", () => {
+  const source = mealSource("Potage", TUESDAY);
+  const bread = moveShare(addItems(planned, [{ text: "2 pains", source: "" }]), { id: "pain", from: "à la main", to: source });
+  assert.equal(buy(setMealItems(bread, TUESDAY, [dish(TUESDAY, ["4 oignons", "sel"])])).pain, "2");
+  assert.equal(setMealItems(bread, TUESDAY, []), start);
+  // A quantity given to an ingredient the recipe does not measure outlives a resized meal.
+  const salted = moveShare(addItems(planned, [{ text: "20 g de sel", source: "" }]), { id: "sel", from: "à la main", to: source });
+  assert.equal(buy(setMealItems(salted, TUESDAY, [dish(TUESDAY, ["4 oignons", "sel"])])).sel, "20 g");
 });

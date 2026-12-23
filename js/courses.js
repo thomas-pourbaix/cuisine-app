@@ -65,6 +65,7 @@ function readItem({ text, source }) {
 
 // "- 2 oignons · Potage (2026-12-23 soir)": put there by a planned meal, so it can follow that meal.
 const MEAL = / \(\d{4}-\d{2}-\d{2} (midi|soir)\)$/;
+const labelOf = (source) => source.replace(MEAL, "") || BY_HAND;
 export const mealSource = (title, meal) => clean(`${title} (${meal})`);
 
 // "- courgette : 300 g" also gives the average weight of one piece.
@@ -204,18 +205,21 @@ export function groupByAisle(items, aisles) {
     const { name, amount, unit, stock } = readItem(item);
     const id = articleId(name);
     if (!articles.has(id)) {
-      articles.set(id, { id, name, sources: new Map(), needed: new Map(), had: new Map(), need: 0, have: 0 });
+      articles.set(id, { id, name, sources: new Map(), written: new Map(), needed: new Map(), had: new Map(), need: 0, have: 0 });
     }
     const article = articles.get(id);
     if (amount === null) article[stock ? "have" : "need"] += 1;
     else addTo(stock ? article.had : article.needed, unit, amount);
     if (stock) continue;
-    const label = item.source.replace(MEAL, "") || BY_HAND;
-    if (!article.sources.has(label)) article.sources.set(label, new Map());
+    const label = labelOf(item.source);
+    if (!article.sources.has(label)) {
+      article.sources.set(label, new Map());
+      article.written.set(label, item.source);
+    }
     if (amount !== null) addTo(article.sources.get(label), unit, amount);
   }
   const groups = new Map([...aisles.map((aisle) => aisle.name), UNSORTED].map((name) => [name, []]));
-  for (const { id, name, sources, needed, had, ...unmeasured } of articles.values()) {
+  for (const { id, name, sources, written, needed, had, ...unmeasured } of articles.values()) {
     if (!sources.size) continue;
     const { aisle, weight } = findKnown(name, aisles);
     const need = { amounts: [...needed], unmeasured: unmeasured.need };
@@ -227,6 +231,9 @@ export function groupByAisle(items, aisles) {
     if (stocked && !weight) left = new Map([...left].filter(([, amount]) => amount > 0));
     const total = formatTotal(left, weight);
     const parts = [...sources].map(([label, amounts]) => describeShare(label, amounts));
+    // One per part, in the same order: what it is for, as written in the file. Null for a reduction, which is for nothing.
+    const origins = [...sources].map(([label, amounts]) =>
+      ([...amounts.values()].some((amount) => amount < -0.001) ? null : { label, source: written.get(label) }));
     if (stocked) parts.push({ amount: "", source: `${formatStock(have)} ${IN_STOCK}`.trim() });
     groups.get(aisle).push({
       // What was asked for is part of the key: a ticked article comes back unticked when more is needed.
@@ -236,6 +243,7 @@ export function groupByAisle(items, aisles) {
       name: needed.has("") ? agree(name, (left.get("") ?? 0) > 1) : name,
       total,
       parts,
+      origins,
       need,
       needTotal: formatTotal(needed, weight),
       have,
@@ -269,6 +277,26 @@ export function restoreArticle(markdown, id, items) {
   return [...lines.slice(0, index), ...items.map(toLine), ...others(lines.slice(index))].join("\n");
 }
 
+// Says what a share of an article is for. from: its label as shown; to: a source, "" being by hand.
+// Next to a quantity for the same source, a line without one says nothing more: it goes.
+export function moveShare(markdown, { id, from, to }) {
+  const read = (line) => {
+    const [item] = idOf(line) === id ? parseList(line) : [];
+    return item && !readItem(item).stock ? { ...item, measured: readItem(item).amount !== null } : null;
+  };
+  const lines = markdown.split("\n").map((line) => {
+    const item = read(line);
+    return item && labelOf(item.source) === from ? toLine({ text: item.text, source: to }) : line;
+  });
+  const there = lines.filter((line) => read(line)?.source === clean(to));
+  const kept = there.find((line) => read(line).measured) ? null : there[0];
+  const stays = (line, index) => !there.includes(line) || read(line).measured || (line === kept && lines.indexOf(line) === index);
+  // Written where the article was first named: it does not move on the screen.
+  const first = lines.findIndex((line) => idOf(line) === id);
+  const own = lines.filter((line, index) => idOf(line) === id && stays(line, index));
+  return lines.flatMap((line, index) => (index === first ? own : idOf(line) === id ? [] : [line])).join("\n");
+}
+
 export const hasSource = (markdown, source) => parseList(markdown).some((item) => item.source === source);
 
 // The articles whose lines differ between two lists: [{ id, name }].
@@ -293,7 +321,10 @@ export function setMealItems(markdown, meal, dishes) {
   const items = dishes.flatMap(({ source, texts, added }) => {
     const present = mine.filter((line) => sourceOf(line) === source);
     if (!present.length && !added) return [];
-    const asked = (texts ?? []).map((text) => ({ text, source }));
+    // A quantity given by hand to an ingredient the recipe does not measure is kept.
+    const measured = new Set(present.filter((line) => readItem(parseList(line)[0]).amount !== null).map(idOf));
+    const asked = (texts ?? []).filter((text) => readItem({ text, source }).amount !== null || !measured.has(idOfText(text)))
+      .map((text) => ({ text, source }));
     if (!present.length) return asked;
     const kept = new Set(present.map(idOf));
     const known = new Set(asked.map(({ text }) => idOfText(text)));

@@ -2,7 +2,7 @@ import { marked } from "../vendor/marked.js";
 import DOMPurify from "../vendor/purify.js";
 import {
   addItems, articleItems, changedArticles, EMPTY_LIST, formatStock, groupByAisle, hasArticle, hasSource, idOfText, isEnough,
-  mealSource, parseAisles, parseList, parseQuantity, restoreArticle, setMealItems, setQuantity, setStock, stepQuantity, stockOf,
+  mealSource, moveShare, parseAisles, parseList, parseQuantity, restoreArticle, setMealItems, setQuantity, setStock, stepQuantity, stockOf,
   UNIT_CHOICES, withUnit, writtenUnit,
 } from "./courses.js";
 import { addNote, AISLES, LIST, listRecipes, MENUS, readOptional, readRecipe, updateList, updateMenus } from "./github.js";
@@ -254,6 +254,7 @@ function element(tag, ...children) {
 function applyChange(markdown, change) {
   if (change.dishes) return setMealItems(markdown, change.meal, change.dishes);
   if (change.items) return restoreArticle(markdown, change.id, change.items);
+  if (change.from) return moveShare(markdown, change);
   return change.target ? setQuantity(markdown, change, change.target) : setStock(markdown, change, change.have);
 }
 
@@ -272,7 +273,7 @@ function addPending(change) {
   if (change.items) pending = pending.filter(({ id }) => id !== change.id);
   const last = pending.findLast(({ id }) => id === change.id);
   // Changes to a meal build on each other: all are kept, in order.
-  const replaced = last && !last.items && !last.dishes && Boolean(last.target) === Boolean(change.target);
+  const replaced = last && !last.items && !last.dishes && !last.from && !change.from && Boolean(last.target) === Boolean(change.target);
   pending = replaced ? pending.map((other) => (other === last ? change : other)) : [...pending, change];
   storePending();
 }
@@ -369,13 +370,14 @@ async function saveList() {
   const [changed, removed, restored] = [names(({ target }) => target), names(({ items }) => items && !items.length),
     names(({ items }) => items?.length)];
   const message = [changed && `quantité modifiée (${changed})`, removed && `retiré (${removed})`,
-    restored && `annulation (${restored})`, batch.some(({ dishes }) => dishes) && "menus", batch.some(({ target, items, dishes }) => !target && !items && !dishes) && "inventaire"];
+    restored && `annulation (${restored})`, names(({ from }) => from) && `rattaché (${names(({ from }) => from)})`,
+    batch.some(({ dishes }) => dishes) && "menus", batch.some(({ target, items, dishes, from }) => !target && !items && !dishes && !from) && "inventaire"];
   try {
     await write((markdown) => applyPending(markdown, batch), message.filter(Boolean).join(", "));
     pending = pending.filter((change) => !batch.includes(change));
     storePending();
     // Never redraw under a field being typed in, nor an inventory being taken.
-    if (currentPath === COURSES && !takingStock && !document.activeElement?.matches("#aisles input[type=text]")) renderCourses();
+    if (currentPath === COURSES && !takingStock && !document.activeElement?.matches("#aisles input[type=text], #aisles select")) renderCourses();
     if (currentPath === COURSES) say($("courses-status"), "");
   } catch (error) {
     if (currentPath === COURSES) say($("courses-status"), `Changement gardé sur cet appareil, pas encore enregistré. ${explain(error)}`);
@@ -462,6 +464,71 @@ function quantityControl(article) {
   const control = !current && total ? element("div", field, units) : element("div", less, field, more, units);
   control.className = "steps";
   return control;
+}
+
+// What an article can be for: what the list already names, then the meals of the week, then the recipes.
+function fillChoices(select) {
+  const current = select.value || select.dataset.source;
+  const seen = new Set([""]);
+  const group = (label, choices) => {
+    const options = choices.filter(([source]) => !seen.has(source) && seen.add(source)).map(([source, text]) => new Option(text, source));
+    const result = element("optgroup", ...options);
+    result.label = label;
+    return options.length ? [result] : [];
+  };
+  const withMeal = (title, key) => `${title} (${mealName(key)})`;
+  const listed = listArticles().flatMap(({ articles }) => articles).flatMap(({ origins }) => origins).filter(Boolean)
+    .map(({ label, source }) => [source, source === label ? label : withMeal(label, source.slice(label.length + 2, -1))]);
+  const planned = nextDays(localDate(), 7).flatMap((day) => SLOTS.map((slot) => `${day} ${slot}`))
+    .flatMap((key) => shownMeal(key).dishes.map(({ title }) => [mealSource(title, key), withMeal(title, key)]));
+  select.replaceChildren(new Option("À la main", ""), ...group("Déjà dans la liste", listed), ...group("Menus de la semaine", planned),
+    ...group("Recettes", [...recipes.values()].map(({ title }) => [title, title])));
+  select.value = current;
+}
+
+// Read after the list is shown: the shop may have a poor network, and the list does not need them.
+async function loadChoices() {
+  try {
+    const [plan] = await Promise.all([readOptional(token(), MENUS), loadRecipes()]);
+    if (currentPath !== COURSES) return;
+    savedMenus = plan?.markdown ?? "";
+    for (const select of $("aisles").querySelectorAll("select")) if (select !== document.activeElement) fillChoices(select);
+  } catch { /* What the list already names can still be chosen. */ }
+}
+
+// The text wraps and is read in full; the native list of choices lies over it, transparent.
+function shareLine(article, index) {
+  const { name, parts, origins } = article;
+  const { amount, source } = parts[index];
+  // The quantity is already on the line above when there is a single share.
+  const line = element("div", element("span", amount && parts.length > 1 ? `${amount} : ${source}` : source));
+  const origin = origins[index];
+  if (!origin) return line;
+  line.className = "share";
+  const select = document.createElement("select");
+  select.dataset.source = origin.source;
+  select.setAttribute("aria-label", `Pour quel plat : ${name}${index ? ` (${index + 1})` : ""}`);
+  fillChoices(select);
+  select.addEventListener("change", () => attach(article, origin.label, select.value));
+  line.append(select);
+  return line;
+}
+
+function attach({ id, name, key }, from, to) {
+  record(listEntry([{ id, name }]));
+  addPending({ id, name, from, to });
+  // Still the same thing to buy: ticked, it stays ticked.
+  const ticks = JSON.parse(localStorage.getItem(checksKey(LIST)) ?? "[]");
+  const moved = listArticles().flatMap(({ articles }) => articles).find((article) => article.id === id);
+  if (moved && ticks.includes(key)) {
+    localStorage.setItem(checksKey(LIST), JSON.stringify([...new Set([...ticks, moved.key])]));
+  }
+  renderCourses();
+  // Merged into another share, the list of choices just used is gone: its article keeps the focus.
+  if (document.activeElement === document.body) {
+    [...$("aisles").querySelectorAll("select")].find((el) => el.getAttribute("aria-label") === `Pour quel plat : ${moved?.name}`)?.focus();
+  }
+  saveSoon();
 }
 
 function removeFromList(article) {
@@ -599,12 +666,9 @@ function renderCourses() {
       const bin = iconButton($("bin").content.cloneNode(true), `Supprimer ${name}`, () => removeFromList(article));
       bin.className = "bin";
       const line = element("li", element("label", box, element("span", name)), quantityControl(article), bin);
-      // Shares are shown only when they explain a sum: for a single source they would repeat the quantity.
-      if (parts.length > 1) {
-        const shares = element("div", ...parts.map(({ amount, source }) => element("div", amount ? `${amount} : ${source}` : source)));
-        shares.className = "shares";
-        line.append(shares);
-      }
+      const shares = element("div", ...parts.map((_, index) => shareLine(article, index)));
+      shares.className = "shares";
+      line.append(shares);
       return line;
     });
     const list = element("ul", ...lines);
@@ -612,7 +676,7 @@ function renderCourses() {
     return [element("h2", aisle), list];
   }));
   // The button just pressed was redrawn: keyboard and screen reader users stay on it.
-  if (focused) [...$("aisles").querySelectorAll("button, input")].find((el) => el.getAttribute("aria-label") === focused)?.focus();
+  if (focused) [...$("aisles").querySelectorAll("button, input, select")].find((el) => el.getAttribute("aria-label") === focused)?.focus();
   $("courses-empty").hidden = groups.length > 0;
   $("courses-empty").textContent = all.length ? "Plus rien à acheter : tout est en stock." : "La liste est vide.";
   $("clear").hidden = $("inventory-start").hidden = all.length === 0;
@@ -630,6 +694,7 @@ async function openCourses() {
   savePending();
   document.title = "Liste de courses";
   show("courses");
+  loadChoices();
   scrollTo(0, 0);
 }
 
@@ -637,7 +702,10 @@ const shownMeal = (key) => pendingMeals.get(key) ?? readMeal(savedMenus, key);
 
 // What a meal asks to buy. People drive every recipe that says how many it serves; the others keep their multiplier.
 function mealDishes(key, { people, dishes }, before) {
-  return dishes.filter(({ path }) => path).map(({ title, path, factor }) => {
+  // A dish without a recipe asks for nothing, but keeps what was attached to it by hand.
+  const titles = new Set(dishes.filter(({ path }) => path).map(({ title }) => title));
+  return dishes.filter(({ title, path }) => path || !titles.has(title)).map(({ title, path, factor }) => {
+    if (!path) return { source: mealSource(title, key), texts: [], added: false };
     const recipe = recipes.get(path);
     const scale = recipe?.servings && people ? people / recipe.servings : factor;
     return {

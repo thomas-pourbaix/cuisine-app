@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addItems, articleItems, groupByAisle, hasArticle, parseAisles, parseList, parseQuantity, removeArticle, restoreArticle, setQuantity,
+  addItems, articleItems, groupByAisle, hasArticle, moveShare, parseAisles, parseList, parseQuantity, removeArticle, restoreArticle, setQuantity,
   setStock, stepQuantity, stockOf, withUnit, writtenUnit,
 } from "../js/courses.js";
 import { shoppingLine } from "../js/scale.js";
@@ -235,4 +235,24 @@ test("a unit button corrects the unit and keeps the number", () => {
 
 test("the unit shown is the written one", () => {
   for (const [text, unit] of [["1,5 kg", "kg"], ["500", ""], ["10 cl", "cl"], ["", null], ["2 + 1,6 kg", null]]) assert.equal(writtenUnit(text), unit, text);
+});
+
+test("a share can be attached to a dish, and the total does not change", () => {
+  const move = (markdown, id, from, to) => rows(moveShare(markdown, { id, from, to }));
+  const cucumber = "- Concombres · Crudités\n- 1 Concombre\n- Parmesan\n";
+  // The line without a quantity is absorbed: one share, not "Crudités" next to "1 by hand".
+  assert.deepEqual(move(cucumber, "concombre", "à la main", "Crudités").at(-1), ["À ranger", "Concombre", "1", "1 Crudités"]);
+  assert.equal(moveShare(cucumber, { id: "concombre", from: "à la main", to: "Crudités" }), "- 1 Concombre · Crudités\n- Parmesan\n");
+  assert.deepEqual(move("- 2 oignons · Potage\n- 1 oignon\n", "oignon", "à la main", "Potage")[0].slice(2), ["3", "3 Potage"]);
+  assert.deepEqual(move("- 2 oignons · Potage\n- 1 oignon\n", "oignon", "Potage", "Quiche")[0].slice(2), ["3", "2 Quiche + 1 à la main"]);
+  assert.equal(moveShare("- Kiwis · Noël\n", { id: "kiwi", from: "Noël", to: "" }), "- Kiwis\n");
+  // The article keeps its place in the list.
+  assert.equal(moveShare("- Radis · A\n- Navets\n- 2 radis\n", { id: "radis", from: "à la main", to: "A" }), "- 2 radis · A\n- Navets\n");
+  const stocked = "- 3 oignons\n- moins 1 oignon · en stock\n";
+  assert.equal(moveShare(stocked, { id: "oignon", from: "à la main", to: "Potage" }), "- 3 oignons · Potage\n- moins 1 oignon · en stock\n");
+});
+
+test("a reduction cannot be attached", () => {
+  const [{ articles: [onion] }] = groupByAisle(parseList("- 2 oignons · Potage\n- moins 1 oignon\n"), aisles);
+  assert.deepEqual(onion.origins, [{ label: "Potage", source: "Potage" }, null]);
 });
