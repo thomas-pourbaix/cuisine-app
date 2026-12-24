@@ -81,8 +81,9 @@ legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
 #inventory-start { margin-top: 0; }
 #share-start { margin-top: 12px; }
 #sharing { margin-top: 0; }
-#share-preview { margin: 16px 0 0; padding: 12px; white-space: pre-line; text-align: left; font-size: 1rem; background: #fff;
-  border: 1px solid var(--accent-pale); border-radius: 8px; }
+#sharing > label { margin-top: 24px; }
+/* As tall as the message, long lines included; elsewhere its "rows" give the height. */
+#share-text { display: block; field-sizing: content; min-height: 6rem; font-size: 1rem; }
 #share-send:disabled { color: var(--ink); background: var(--panel); border-style: dashed; cursor: not-allowed; }
 /* Ticked means "I have it" here: nothing is crossed out. */
 #inventory .articles li { grid-template-columns: minmax(0, 1fr) 120px; }

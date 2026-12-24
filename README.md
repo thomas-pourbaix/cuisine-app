@@ -33,6 +33,7 @@ A phone page to read personal recipes, tick ingredients and steps, and add dated
   Emptying the list also forgets the inventory: there is no permanent stock.
 - "Partager la liste" sends the chosen aisles as plain text through the phone's share menu (WhatsApp, SMS, mail), or copies it
   where there is none. Only what is left to buy is sent: neither ticked nor in stock. Notes are included, dishes are not.
+  The message can be retouched before it is sent; the list itself is not changed. Changing the aisles writes it again, after asking.
   The text is a snapshot: nothing comes back to the list. The aisles chosen are remembered on the device.
 - `rayons.md` sorts articles into aisles: a `##` heading per aisle, in shop order, then one bullet per known word.
   `- courgette : 300 g` also gives the weight of one piece, used only when recipes mix pieces and grams: the total is

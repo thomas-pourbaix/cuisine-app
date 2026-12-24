@@ -718,25 +718,40 @@ const sharedText = () => {
   return groups.length ? shareText(groups) : "";
 };
 
+// The message as written by the page: anything else in the field was retouched by hand, and is not replaced silently.
+let writtenMessage = "";
+const isRetouched = () => $("share-text").value !== writtenMessage;
+
+function sizeMessage() {
+  $("share-text").rows = $("share-text").value.split("\n").length + 1;
+  $("share-send").disabled = !$("share-text").value.trim();
+}
+
+function writeMessage() {
+  // Read back: the field may normalize what it is given.
+  $("share-text").value = sharedText();
+  writtenMessage = $("share-text").value;
+  sizeMessage();
+}
+
 function renderSharing() {
-  const preview = () => {
-    const text = sharedText();
-    $("share-preview").textContent = text || "Coche au moins un rayon.";
-    $("share-send").disabled = !text;
-  };
   const chosen = sharedAisles();
   $("share-aisles").replaceChildren(...articlesLeft().map(({ name, articles }) => {
     const box = checkbox(chosen.includes(name), (on) => {
+      if (isRetouched() && !confirm("Refaire le message avec ce choix de rayons ? Tes retouches seront perdues.")) {
+        box.checked = !on;
+        return;
+      }
       const others = sharedAisles().filter((aisle) => aisle !== name);
       localStorage.setItem(SHARED, JSON.stringify(on ? [...others, name] : others));
-      preview();
+      writeMessage();
     });
     const line = element("li", element("label", box, element("span", `${name} (${articles.length})`)));
     line.className = "checkable";
     return line;
   }));
   $("share-send").textContent = navigator.share ? "Partager" : "Copier la liste";
-  preview();
+  if (!isRetouched()) writeMessage();
 }
 
 function renderCourses() {
@@ -1155,15 +1170,18 @@ $("share-start").addEventListener("click", () => {
   $("shopping").hidden = true;
   $("sharing").hidden = false;
   say($("courses-status"), "");
+  writeMessage();
   renderSharing();
   scrollTo(0, 0);
 });
+
+$("share-text").addEventListener("input", sizeMessage);
 
 $("share-cancel").addEventListener("click", () => showInventory(false));
 
 $("sharing").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const text = sharedText();
+  const text = $("share-text").value.trim();
   if (!text) return;
   try {
     // Without a share menu, as in some computer browsers, the text is copied.
