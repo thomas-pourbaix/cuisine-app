@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   addItems, articleItems, groupByAisle, hasArticle, moveShare, parseAisles, parseList, parseQuantity, removeArticle, restoreArticle, setNote, setQuantity,
-  setStock, stepQuantity, stockOf, withUnit, writtenUnit,
+  setStock, shareText, stepQuantity, stockOf, withUnit, writtenUnit,
 } from "../js/courses.js";
 import { shoppingLine } from "../js/scale.js";
 
@@ -285,4 +285,13 @@ test("a note stays with its article and asks for nothing", () => {
   assert.equal(setNote(noted, cake, ""), "- 2 Gâteaux apéro · Noël\n- Pain\n");
   assert.equal(removeArticle(noted, cake.id), "- Pain\n");
   assert.equal(setNote("- Pain\n", cake, "trop tard"), "- Pain\n");
+});
+
+test("the shared text gives each article with what is left to buy and its note, never what it is for", () => {
+  const list = "- 2 Oignons · Potage\n- 3 oignons · Quiche\n- moins 1 oignon · en stock\n- Oignons : rouges · note\n- 1 Courgette · A\n"
+    + "- 1,6 kg de courgettes · B\n- 500 g de Pommes · A\n- Parmesan\n- 600 g de Saint Môret\n";
+  assert.equal(plain(shareText(groupByAisle(parseList(list), aisles))), [
+    "Courses", "", "Fromage", "- Parmesan", "", "Légumes", "- 4 oignons (rouges)", "- Courgette : 1 + 1,6 kg",
+    "", "Fruits", "- 500 g de pommes", "", "À ranger", "- 600 g de Saint Môret",
+  ].join("\n"));
 });

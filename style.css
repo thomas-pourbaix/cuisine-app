@@ -38,11 +38,11 @@ ol > .checkable span::before { content: counter(step) ". "; font-weight: bold; }
 
 fieldset { border: 0; margin: 0; padding: 0; }
 legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
-#shop-items { padding: 0; }
-#shop-items .checkable { margin: 0; }
-/* Ticked means "to buy" here, not "done". */
-#shop-items input:checked + span { text-decoration: none; }
-#shop-items label { margin: 0; font-weight: normal; }
+#shop-items, #share-aisles { padding: 0; }
+#shop-items .checkable, #share-aisles .checkable { margin: 0; }
+/* Ticked means "to buy" or "to share" here, not "done". */
+#shop-items input:checked + span, #share-aisles input:checked + span { text-decoration: none; }
+#shop-items label, #share-aisles label { margin: 0; font-weight: normal; }
 
 .articles { list-style: none; margin: 0; padding: 0; }
 .articles li { display: grid; grid-template-columns: minmax(0, 1fr) 156px 40px; column-gap: 4px; margin: 0; padding: 6px 0;
@@ -79,6 +79,11 @@ legend { font-weight: bold; margin-bottom: 8px; padding: 0; }
 .articles .units button[aria-pressed=true] { color: #fff; background: var(--accent); }
 
 #inventory-start { margin-top: 0; }
+#share-start { margin-top: 12px; }
+#sharing { margin-top: 0; }
+#share-preview { margin: 16px 0 0; padding: 12px; white-space: pre-line; text-align: left; font-size: 1rem; background: #fff;
+  border: 1px solid var(--accent-pale); border-radius: 8px; }
+#share-send:disabled { color: var(--ink); background: var(--panel); border-style: dashed; cursor: not-allowed; }
 /* Ticked means "I have it" here: nothing is crossed out. */
 #inventory .articles li { grid-template-columns: minmax(0, 1fr) 120px; }
 #inventory .articles input:checked + span { text-decoration: none; }

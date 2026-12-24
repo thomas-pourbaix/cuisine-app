@@ -370,6 +370,19 @@ function withQuantity(name, amount, unit, written) {
   return `${written} ${/^[aeiouyàâéèêëîïôœù]/i.test(name) ? `d'${name}` : `de ${name}`}`;
 }
 
+// "500 g de chicons", or "courgettes : 2 + 1,6 kg" when there is more than one quantity.
+function describeArticle({ name, total, note }) {
+  const quantity = parseQuantity(total);
+  // "Concombre" opens a line, not "1 concombre". "Saint Môret" is a proper name.
+  const inner = /\p{Lu}/u.test(name.slice(1)) ? name : name.charAt(0).toLowerCase() + name.slice(1);
+  const text = quantity ? withQuantity(inner, quantity.amount, quantity.unit, total) : total ? `${name} : ${total}` : name;
+  return `- ${text}${note && ` (${note})`}`;
+}
+
+// The message sent to someone else: plain text, readable in any app. groups: as groupByAisle gives them.
+export const shareText = (groups) =>
+  ["Courses", ...groups.map(({ name, articles }) => [name, ...articles.map(describeArticle)].join("\n"))].join("\n\n");
+
 // Says what the shopper has of an article: { amounts, unmeasured }, or null for nothing. It replaces what was
 // said before. Only what is covered is written, so whatever is added later still shows up.
 export function setStock(markdown, { id, name }, have) {

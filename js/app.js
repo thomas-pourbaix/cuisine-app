@@ -2,7 +2,7 @@ import { marked } from "../vendor/marked.js";
 import DOMPurify from "../vendor/purify.js";
 import {
   addItems, articleItems, changedArticles, EMPTY_LIST, formatStock, groupByAisle, hasArticle, hasSource, idOfText, isEnough,
-  mealSource, moveShare, parseAisles, parseList, parseQuantity, restoreArticle, setMealItems, setNote, setQuantity, setStock, stepQuantity, stockOf,
+  mealSource, moveShare, parseAisles, parseList, parseQuantity, restoreArticle, setMealItems, setNote, setQuantity, setStock, shareText, stepQuantity, stockOf,
   UNIT_CHOICES, withUnit, writtenUnit,
 } from "./courses.js";
 import { addNote, AISLES, LIST, listRecipes, MENUS, readOptional, readRecipe, updateList, updateMenus } from "./github.js";
@@ -30,6 +30,8 @@ let pending = JSON.parse(localStorage.getItem(PENDING) ?? "[]")
 // The inventory being taken, by article: { name, have }. Applied only once it is finished.
 const INVENTORY = "cuisine:inventory";
 const inventory = new Map(JSON.parse(localStorage.getItem(INVENTORY) ?? "[]"));
+// The aisles last shared, by name: the same ones are offered ticked the next time.
+const SHARED = "cuisine:shared";
 let takingStock = false;
 // What Cmd+Z undoes, latest last: { undo, scope, list }. Kept until the page is closed, for changes to the list only.
 let history = [];
@@ -691,6 +693,7 @@ function showInventory(on) {
   setHistory(history.filter((entry) => entry.scope !== "inventory"));
   $("inventory").hidden = !on;
   $("shopping").hidden = on;
+  $("sharing").hidden = true;
   say($("courses-status"), "");
   on ? renderInventory() : renderCourses();
   scrollTo(0, 0);
@@ -700,6 +703,40 @@ function closeInventory() {
   inventory.clear();
   storeInventory();
   showInventory(false);
+}
+
+// What is still to buy: neither in stock nor ticked.
+function articlesLeft() {
+  const checked = new Set(JSON.parse(localStorage.getItem(checksKey(LIST)) ?? "[]"));
+  return listArticles().map(({ name, articles }) => ({ name, articles: articles.filter(({ inStock, key }) => !inStock && !checked.has(key)) }))
+    .filter(({ articles }) => articles.length);
+}
+
+const sharedAisles = () => JSON.parse(localStorage.getItem(SHARED) ?? "[]");
+const sharedText = () => {
+  const groups = articlesLeft().filter(({ name }) => sharedAisles().includes(name));
+  return groups.length ? shareText(groups) : "";
+};
+
+function renderSharing() {
+  const preview = () => {
+    const text = sharedText();
+    $("share-preview").textContent = text || "Coche au moins un rayon.";
+    $("share-send").disabled = !text;
+  };
+  const chosen = sharedAisles();
+  $("share-aisles").replaceChildren(...articlesLeft().map(({ name, articles }) => {
+    const box = checkbox(chosen.includes(name), (on) => {
+      const others = sharedAisles().filter((aisle) => aisle !== name);
+      localStorage.setItem(SHARED, JSON.stringify(on ? [...others, name] : others));
+      preview();
+    });
+    const line = element("li", element("label", box, element("span", `${name} (${articles.length})`)));
+    line.className = "checkable";
+    return line;
+  }));
+  $("share-send").textContent = navigator.share ? "Partager" : "Copier la liste";
+  preview();
 }
 
 function renderCourses() {
@@ -739,6 +776,8 @@ function renderCourses() {
   $("courses-empty").hidden = groups.length > 0;
   $("courses-empty").textContent = all.length ? "Plus rien à acheter : tout est en stock." : "La liste est vide.";
   $("clear").hidden = $("inventory-start").hidden = all.length === 0;
+  $("share-start").hidden = groups.length === 0;
+  if (!$("sharing").hidden) renderSharing();
   $("inventory-start").textContent = inventory.size ? "Reprendre l'inventaire" : "Faire l'inventaire";
 }
 
@@ -1110,6 +1149,33 @@ $("clear").addEventListener("click", () => {
     inventory.clear();
     storeInventory();
   });
+});
+
+$("share-start").addEventListener("click", () => {
+  $("shopping").hidden = true;
+  $("sharing").hidden = false;
+  say($("courses-status"), "");
+  renderSharing();
+  scrollTo(0, 0);
+});
+
+$("share-cancel").addEventListener("click", () => showInventory(false));
+
+$("sharing").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = sharedText();
+  if (!text) return;
+  try {
+    // Without a share menu, as in some computer browsers, the text is copied.
+    if (navigator.share) await navigator.share({ text });
+    else await navigator.clipboard.writeText(text);
+    if ($("sharing").hidden) return;
+    showInventory(false);
+    if (!navigator.share) say($("courses-status"), "Liste copiée : colle-la dans ton message.");
+  } catch (error) {
+    // The share menu was closed without choosing anyone.
+    if (error.name !== "AbortError") say($("courses-status"), "Le partage n'a pas marché sur cet appareil.");
+  }
 });
 
 $("inventory-start").addEventListener("click", () => showInventory(true));

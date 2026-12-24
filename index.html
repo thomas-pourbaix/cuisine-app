@@ -77,6 +77,7 @@
     <h1>Liste de courses</h1>
     <div id="shopping">
     <button id="inventory-start" class="secondary">Faire l'inventaire</button>
+    <button id="share-start" class="secondary">Partager la liste</button>
     <div id="aisles"></div>
     <p id="courses-empty" hidden>La liste est vide.</p>
     <form id="article-form">
@@ -96,6 +97,15 @@
       <button id="inventory-done">Terminé</button>
       <button id="inventory-cancel" class="secondary">Quitter sans enregistrer</button>
     </div>
+    <form id="sharing" hidden>
+      <fieldset>
+        <legend>Rayons à partager</legend>
+        <ul id="share-aisles"></ul>
+      </fieldset>
+      <p id="share-preview"></p>
+      <button id="share-send"></button>
+      <button id="share-cancel" type="button" class="secondary">Fermer</button>
+    </form>
     <p id="courses-status" role="status" hidden></p>
     <template id="pencil">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4"/></svg>
